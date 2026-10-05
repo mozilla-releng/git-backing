@@ -58,7 +58,6 @@ import org.mozilla.fenix.GleanMetrics.SyncAuth
 import org.mozilla.fenix.R
 import org.mozilla.fenix.components.accounts.FenixFxAEntryPoint
 import org.mozilla.fenix.ext.components
-import org.mozilla.fenix.ext.maxActiveTime
 import org.mozilla.fenix.ext.recordEventInNimbus
 import org.mozilla.fenix.perf.StrictModeManager
 import org.mozilla.fenix.sync.SyncedTabsIntegration
@@ -195,7 +194,11 @@ class BackgroundServices(
     }
 
     val syncedTabsStorage by lazy {
-        SyncedTabsStorage(accountManager, context.components.core.store, remoteTabsStorage.value, maxActiveTime)
+        SyncedTabsStorage(
+            accountManager = accountManager,
+            tabsStorage = remoteTabsStorage.value,
+            tabDataCoordinator = context.components.tabDataCoordinator,
+        )
     }
     val syncedTabsAutocompleteProvider by lazy {
         SyncedTabsAutocompleteProvider(syncedTabsStorage)

@@ -20,6 +20,7 @@ import android.graphics.Bitmap
  * @property isMediaActive Whether the tab is currently playing media.
  * @property lastAccess Timestamp of the last time this tab was accessed.
  * @property tabGroupId The ID of the group this tab belongs to. Null if the tab is not grouped.
+ * @property loading Whether the tab's content is currently loading.
  */
 data class Tab(
     val id: String,
@@ -31,4 +32,5 @@ data class Tab(
     val isMediaActive: Boolean = false,
     val lastAccess: Long = 0L,
     val tabGroupId: String? = null,
+    val loading: Boolean = false,
 )

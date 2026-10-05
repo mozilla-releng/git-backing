@@ -9,76 +9,68 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.debounce
-import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
-import mozilla.components.browser.state.state.BrowserState
-import mozilla.components.browser.state.state.TabSessionState
-import mozilla.components.browser.state.state.isActive
-import mozilla.components.browser.state.store.BrowserStore
+import kotlinx.coroutines.flow.onEach
+import mozilla.appservices.remotetabs.TabGroup
 import mozilla.components.browser.storage.sync.RemoteTabsStorage
 import mozilla.components.browser.storage.sync.SyncedDeviceTabs
 import mozilla.components.browser.storage.sync.Tab
 import mozilla.components.browser.storage.sync.TabEntry
 import mozilla.components.concept.sync.Device
 import mozilla.components.concept.sync.SyncEngine
-import mozilla.components.lib.state.ext.flowScoped
+import mozilla.components.feature.tabdata.coordinator.TabDataCoordinator
+import mozilla.components.feature.tabdata.coordinator.data.TabsSnapshot
 import mozilla.components.service.fxa.manager.FxaAccountManager
 import mozilla.components.service.fxa.manager.ext.withConstellationIfExists
 import mozilla.components.service.fxa.sync.SyncReason
 
 /**
- * A storage that listens to the [BrowserStore] changes to synchronize the local tabs state with [RemoteTabsStorage] and
- * then synchronize with [accountManager].
+ * A storage that listens to the [TabDataCoordinator] tab snapshots to synchronize the local tabs and tab groups with
+ * [RemoteTabsStorage] and then synchronize with [accountManager].
  *
  * @param accountManager Account manager used to retrieve synced tabs.
- * @param store Browser store to observe for state changes.
  * @param tabsStorage Storage layer for tabs to sync.
+ * @param tabDataCoordinator Source of the local tabs and tab groups to sync.
  * @param debounceMillis Length to debounce rapid changes for storing and syncing.
+ * @param dispatcher [CoroutineDispatcher] the tab snapshots are collected on.
  */
 class SyncedTabsStorage(
     private val accountManager: FxaAccountManager,
-    private val store: BrowserStore,
     private val tabsStorage: RemoteTabsStorage,
-    private val maxActiveTime: Long,
+    private val tabDataCoordinator: TabDataCoordinator,
     private val debounceMillis: Long = 1000L,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Main,
 ) : SyncedTabsProvider {
-    private var scope: CoroutineScope? = null
+    private var job: Job? = null
 
-    /** Start listening to browser store changes. */
+    /** Start listening to tab data changes. */
     @OptIn(FlowPreview::class)
     fun start() {
-        scope =
-            store.flowScoped(dispatcher = dispatcher) { flow ->
-                flow
-                    .distinctUntilChangedBy { it.toSyncTabState() }
-                    .map { state ->
-                        // TO-DO: https://github.com/mozilla-mobile/android-components/issues/5179
-                        val iconUrl = null
-                        state.tabs
-                            .filter { !it.content.private && !it.content.loading }
-                            .map { tab ->
-                                val history = listOf(TabEntry(tab.content.title, tab.content.url, iconUrl))
-                                Tab(history, 0, tab.lastAccess, !tab.isActive(maxActiveTime))
-                            }
-                    }
-                    .debounce(debounceMillis)
-                    .collect { tabs ->
-                        tabsStorage.store(tabs)
-                        accountManager.syncNow(
-                            reason = SyncReason.User,
-                            customEngineSubset = listOf(SyncEngine.Tabs),
-                            debounce = true,
-                        )
-                    }
-            }
+        job =
+            tabDataCoordinator.tabsSnapshot
+                .filterNotNull()
+                .map { snapshot -> snapshot.toLocalSyncState() }
+                .distinctUntilChanged()
+                .debounce(debounceMillis)
+                .onEach { state ->
+                    tabsStorage.store(tabs = state.tabs, tabGroups = state.tabGroups)
+                    accountManager.syncNow(
+                        reason = SyncReason.User,
+                        customEngineSubset = listOf(SyncEngine.Tabs),
+                        debounce = true,
+                    )
+                }
+                .launchIn(CoroutineScope(dispatcher))
     }
 
-    /** Stop listening to browser store changes. */
+    /** Stop listening to tab data changes. */
     fun stop() {
-        scope?.cancel()
+        job?.cancel()
     }
 
     /** See [SyncedTabsProvider.getSyncedDeviceTabs]. */
@@ -105,16 +97,43 @@ class SyncedTabsStorage(
         return null
     }
 
-    private data class SyncComponents(
-        val selectedId: String?,
-        val lastAccessed: List<Long>,
-        val loadedTabs: List<TabSessionState>,
+    /** The local tabs and tab groups to store, both read from the same [TabsSnapshot] so they stay consistent. */
+    private data class LocalSyncState(
+        val tabs: List<Tab>,
+        val tabGroups: Map<String, TabGroup>,
     )
 
-    private fun BrowserState.toSyncTabState() =
-        SyncComponents(
-            selectedId = selectedTabId,
-            lastAccessed = tabs.map { it.lastAccess },
-            loadedTabs = tabs.filter { it.content.loading },
+    private fun TabsSnapshot.toLocalSyncState(): LocalSyncState {
+        // normalTabs holds every non-private tab, inactive ones included.
+        val tabs =
+            normalTabs
+                .filter { !it.loading }
+                .map { tab ->
+                    Tab(
+                        // TO-DO: https://bugzilla.mozilla.org/show_bug.cgi?id=1793192
+                        history = listOf(TabEntry(title = tab.title, url = tab.url, iconUrl = null)),
+                        active = 0,
+                        lastUsed = tab.lastAccess,
+                        inactive = tab.inactive,
+                        tabGroup = tab.tabGroupId ?: "",
+                    )
+                }
+        // As on desktop, only the tab groups that a synced tab belongs to are sent.
+        val referencedTabGroupIds = tabs.mapTo(mutableSetOf()) { it.tabGroup }
+        return LocalSyncState(
+            tabs = tabs,
+            tabGroups =
+                tabGroups
+                    .filter { it.id in referencedTabGroupIds }
+                    .associate { group ->
+                        group.id to
+                            TabGroup(
+                                id = group.id,
+                                name = group.title,
+                                color = group.theme.lowercase(),
+                                collapsed = group.closed,
+                            )
+                    },
         )
+    }
 }

@@ -6,12 +6,7 @@ package mozilla.components.feature.syncedtabs.storage
 
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
-import mozilla.components.browser.state.action.ContentAction
-import mozilla.components.browser.state.action.LastAccessAction
-import mozilla.components.browser.state.action.TabListAction
-import mozilla.components.browser.state.state.BrowserState
-import mozilla.components.browser.state.state.createTab
-import mozilla.components.browser.state.store.BrowserStore
+import mozilla.appservices.remotetabs.TabGroup
 import mozilla.components.browser.storage.sync.RemoteTabsStorage
 import mozilla.components.browser.storage.sync.SyncClient
 import mozilla.components.browser.storage.sync.SyncedDeviceTabs
@@ -23,159 +18,270 @@ import mozilla.components.concept.sync.DeviceConstellation
 import mozilla.components.concept.sync.DeviceType
 import mozilla.components.concept.sync.OAuthAccount
 import mozilla.components.concept.sync.SyncEngine
+import mozilla.components.feature.tabdata.coordinator.data.Tab as CoordinatorTab
+import mozilla.components.feature.tabdata.coordinator.data.TabGroup as CoordinatorTabGroup
+import mozilla.components.feature.tabdata.coordinator.data.TabsSnapshot
+import mozilla.components.feature.tabdata.coordinator.fakes.FakeTabDataCoordinator
 import mozilla.components.service.fxa.manager.FxaAccountManager
 import mozilla.components.service.fxa.sync.SyncReason
-import mozilla.components.support.test.any
 import mozilla.components.support.test.mock
 import mozilla.components.support.test.whenever
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Test
 import org.mockito.Mockito.doReturn
-import org.mockito.Mockito.never
-import org.mockito.Mockito.reset
 import org.mockito.Mockito.spy
 import org.mockito.Mockito.times
 import org.mockito.Mockito.verify
+import org.mockito.Mockito.verifyNoInteractions
+import org.mockito.Mockito.verifyNoMoreInteractions
 
 class SyncedTabsStorageTest {
-    private lateinit var store: BrowserStore
     private lateinit var tabsStorage: RemoteTabsStorage
     private lateinit var accountManager: FxaAccountManager
+    private lateinit var tabDataCoordinator: FakeTabDataCoordinator
+    private var startedFeature: SyncedTabsStorage? = null
     private val testDispatcher = StandardTestDispatcher()
 
     @Before
     fun setup() {
-        store =
-            BrowserStore(
-                BrowserState(
-                    tabs =
-                        listOf(
-                            createTab(
-                                id = "tab1",
-                                url = "https://www.mozilla.org",
-                                lastAccess = 123L,
-                                createdAt = 123L,
-                            ),
-                            createTab(id = "tab2", url = "https://www.foo.bar", lastAccess = 124L, createdAt = 124L),
-                            createTab(
-                                id = "private",
-                                url = "https://private.tab",
-                                private = true,
-                                lastAccess = 125L,
-                                createdAt = 125L,
-                            ),
-                        ),
-                    selectedTabId = "tab1",
-                )
-            )
         tabsStorage = mock()
         accountManager = mock()
+        tabDataCoordinator = FakeTabDataCoordinator()
+    }
+
+    @After
+    fun teardown() {
+        startedFeature?.stop()
     }
 
     @Test
-    fun `listens to browser store changes, stores state changes, and calls onStoreComplete`() =
+    fun `GIVEN the coordinator has not emitted a snapshot WHEN started THEN nothing is stored or synced`() =
         runTest(testDispatcher) {
-            val feature =
-                SyncedTabsStorage(
-                    accountManager,
-                    store,
-                    tabsStorage,
-                    0,
-                    debounceMillis = 0,
-                    dispatcher = testDispatcher,
-                )
+            startFeature()
 
-            feature.start()
-            testDispatcher.scheduler.advanceUntilIdle()
-
-            // This action will change the state due to lastUsed timestamp, but will run the flow.
-            store.dispatch(TabListAction.RemoveAllPrivateTabsAction)
-            testDispatcher.scheduler.advanceUntilIdle()
-
-            verify(tabsStorage, times(2))
-                .store(
-                    listOf(
-                        Tab(
-                            history = listOf(TabEntry(title = "", url = "https://www.mozilla.org", iconUrl = null)),
-                            active = 0,
-                            lastUsed = 123L,
-                            true,
-                        ),
-                        Tab(
-                            history = listOf(TabEntry(title = "", url = "https://www.foo.bar", iconUrl = null)),
-                            active = 0,
-                            lastUsed = 124L,
-                            true,
-                        ),
-                        // Private tab is absent.
-                    )
-                )
-            verify(accountManager, times(2))
-                .syncNow(
-                    SyncReason.User,
-                    true,
-                    listOf(SyncEngine.Tabs),
-                )
+            verifyNoInteractions(tabsStorage)
+            verifyNoInteractions(accountManager)
         }
 
     @Test
-    fun `stops listening to browser store changes on stop()`() =
+    fun `WHEN a snapshot is emitted THEN its normal tabs are stored and a tabs sync is requested`() =
         runTest(testDispatcher) {
-            val feature =
-                SyncedTabsStorage(
-                    accountManager,
-                    store,
-                    tabsStorage,
-                    0,
-                    debounceMillis = 0,
-                    dispatcher = testDispatcher,
-                )
-
-            feature.start()
-            testDispatcher.scheduler.advanceUntilIdle()
-
-            store.dispatch(TabListAction.RemoveAllPrivateTabsAction)
-            testDispatcher.scheduler.advanceUntilIdle()
-
-            verify(tabsStorage, times(2))
-                .store(
-                    listOf(
-                        Tab(
-                            history = listOf(TabEntry(title = "", url = "https://www.mozilla.org", iconUrl = null)),
-                            active = 0,
-                            lastUsed = 123L,
-                            true,
+            emitSnapshot(
+                TabsSnapshot(
+                    normalTabs =
+                        listOf(
+                            coordinatorTab(id = "1", lastAccess = 123L),
+                            coordinatorTab(id = "2", lastAccess = 124L),
                         ),
-                        Tab(
-                            history = listOf(TabEntry(title = "", url = "https://www.foo.bar", iconUrl = null)),
-                            active = 0,
-                            lastUsed = 124L,
-                            true,
-                        ),
-                    )
+                    privateTabs = listOf(coordinatorTab(id = "private", lastAccess = 125L, private = true)),
                 )
+            )
+            startFeature()
+
+            // The private tab is absent.
+            verifyStored(syncTab(id = "1", lastUsed = 123L), syncTab(id = "2", lastUsed = 124L))
+            verify(accountManager).syncNow(SyncReason.User, true, listOf(SyncEngine.Tabs))
+        }
+
+    @Test
+    fun `WHEN a tab is inactive THEN it is stored once and marked as inactive`() =
+        runTest(testDispatcher) {
+            val inactiveTab = coordinatorTab(id = "2", lastAccess = 124L, inactive = true)
+            // The coordinator lists inactive tabs both in normalTabs and in inactiveTabs.
+            emitSnapshot(
+                TabsSnapshot(
+                    normalTabs = listOf(coordinatorTab(id = "1", lastAccess = 123L), inactiveTab),
+                    inactiveTabs = listOf(inactiveTab),
+                )
+            )
+            startFeature()
+
+            verifyStored(syncTab(id = "1", lastUsed = 123L), syncTab(id = "2", lastUsed = 124L, inactive = true))
+        }
+
+    @Test
+    fun `WHEN a tab is loading THEN it is not stored until it finishes loading`() =
+        runTest(testDispatcher) {
+            val snapshot =
+                TabsSnapshot(
+                    normalTabs =
+                        listOf(
+                            coordinatorTab(id = "1", lastAccess = 123L),
+                            coordinatorTab(id = "2", lastAccess = 124L, loading = true),
+                        )
+                )
+            emitSnapshot(snapshot)
+            startFeature()
+
+            verifyStored(syncTab(id = "1", lastUsed = 123L))
+
+            emitSnapshot(snapshot.copy(normalTabs = snapshot.normalTabs.map { it.copy(loading = false) }))
+
+            verifyStored(syncTab(id = "1", lastUsed = 123L), syncTab(id = "2", lastUsed = 124L))
+        }
+
+    @Test
+    fun `WHEN tabs belong to tab groups THEN the tab group IDs and the tab groups are stored`() =
+        runTest(testDispatcher) {
+            emitSnapshot(
+                TabsSnapshot(
+                    normalTabs =
+                        listOf(
+                            coordinatorTab(id = "1", lastAccess = 123L, tabGroupId = "groupA"),
+                            coordinatorTab(id = "2", lastAccess = 124L),
+                            coordinatorTab(id = "3", lastAccess = 125L, tabGroupId = "groupB"),
+                        ),
+                    tabGroups =
+                        listOf(
+                            coordinatorTabGroup(id = "groupA", title = "Work", theme = "BLUE"),
+                            coordinatorTabGroup(id = "groupB", title = "Trip", theme = "Green", closed = true),
+                        ),
+                )
+            )
+            startFeature()
+
+            verifyStored(
+                syncTab(id = "1", lastUsed = 123L, tabGroup = "groupA"),
+                // An ungrouped tab is stored with an empty tab group ID.
+                syncTab(id = "2", lastUsed = 124L),
+                syncTab(id = "3", lastUsed = 125L, tabGroup = "groupB"),
+                tabGroups =
+                    mapOf(
+                        "groupA" to TabGroup(id = "groupA", name = "Work", color = "blue", collapsed = false),
+                        "groupB" to TabGroup(id = "groupB", name = "Trip", color = "green", collapsed = true),
+                    ),
+            )
+        }
+
+    @Test
+    fun `WHEN a tab group has no synced tabs THEN it is not stored until one of its tabs is synced`() =
+        runTest(testDispatcher) {
+            val snapshot =
+                TabsSnapshot(
+                    normalTabs =
+                        listOf(
+                            coordinatorTab(id = "1", lastAccess = 123L, tabGroupId = "groupA"),
+                            coordinatorTab(id = "2", lastAccess = 124L, tabGroupId = "loadingGroup", loading = true),
+                        ),
+                    tabGroups =
+                        listOf(
+                            coordinatorTabGroup(id = "groupA", title = "Work", theme = "BLUE"),
+                            coordinatorTabGroup(id = "loadingGroup", title = "Trip", theme = "Green"),
+                            coordinatorTabGroup(id = "emptyGroup", title = "Errands", theme = "Red"),
+                        ),
+                )
+            emitSnapshot(snapshot)
+            startFeature()
+
+            val workGroup = "groupA" to TabGroup(id = "groupA", name = "Work", color = "blue", collapsed = false)
+            verifyStored(syncTab(id = "1", lastUsed = 123L, tabGroup = "groupA"), tabGroups = mapOf(workGroup))
+
+            emitSnapshot(snapshot.copy(normalTabs = snapshot.normalTabs.map { it.copy(loading = false) }))
+
+            verifyStored(
+                syncTab(id = "1", lastUsed = 123L, tabGroup = "groupA"),
+                syncTab(id = "2", lastUsed = 124L, tabGroup = "loadingGroup"),
+                tabGroups =
+                    mapOf(
+                        workGroup,
+                        "loadingGroup" to
+                            TabGroup(id = "loadingGroup", name = "Trip", color = "green", collapsed = false),
+                    ),
+            )
+        }
+
+    @Test
+    fun `WHEN only a tab group changes THEN the tabs and tab groups are stored again`() =
+        runTest(testDispatcher) {
+            val snapshot =
+                TabsSnapshot(
+                    normalTabs = listOf(coordinatorTab(id = "1", lastAccess = 123L, tabGroupId = "groupA")),
+                    tabGroups = listOf(coordinatorTabGroup(id = "groupA", title = "Work", theme = "BLUE")),
+                )
+            emitSnapshot(snapshot)
+            startFeature()
+
+            emitSnapshot(
+                snapshot.copy(tabGroups = snapshot.tabGroups.map { it.copy(title = "Errands", closed = true) })
+            )
+
+            val storedTab = syncTab(id = "1", lastUsed = 123L, tabGroup = "groupA")
+            verifyStored(
+                storedTab,
+                tabGroups =
+                    mapOf("groupA" to TabGroup(id = "groupA", name = "Work", color = "blue", collapsed = false)),
+            )
+            verifyStored(
+                storedTab,
+                tabGroups =
+                    mapOf("groupA" to TabGroup(id = "groupA", name = "Errands", color = "blue", collapsed = true)),
+            )
+            verify(accountManager, times(2)).syncNow(SyncReason.User, true, listOf(SyncEngine.Tabs))
+        }
+
+    @Test
+    fun `WHEN a tab's last access changes THEN the tabs are stored again`() =
+        runTest(testDispatcher) {
+            val snapshot =
+                TabsSnapshot(
+                    normalTabs =
+                        listOf(
+                            coordinatorTab(id = "1", lastAccess = 123L),
+                            coordinatorTab(id = "2", lastAccess = 124L),
+                        )
+                )
+            emitSnapshot(snapshot)
+            startFeature()
+
+            emitSnapshot(
+                snapshot.copy(
+                    normalTabs = snapshot.normalTabs.map { if (it.id == "1") it.copy(lastAccess = 300L) else it }
+                )
+            )
+
+            verifyStored(syncTab(id = "1", lastUsed = 123L), syncTab(id = "2", lastUsed = 124L))
+            verifyStored(syncTab(id = "1", lastUsed = 300L), syncTab(id = "2", lastUsed = 124L))
+        }
+
+    @Test
+    fun `WHEN a snapshot changes only in data that is not synced THEN the tabs are not stored again`() =
+        runTest(testDispatcher) {
+            val snapshot = TabsSnapshot(normalTabs = listOf(coordinatorTab(id = "1", lastAccess = 123L)))
+            emitSnapshot(snapshot)
+            startFeature()
+
+            emitSnapshot(
+                snapshot.copy(
+                    normalTabs = snapshot.normalTabs.map { it.copy(isMediaActive = true) },
+                    selectedTab = snapshot.normalTabs.first(),
+                )
+            )
+
+            verifyStored(syncTab(id = "1", lastUsed = 123L))
+            verifyNoMoreInteractions(tabsStorage)
+        }
+
+    @Test
+    fun `WHEN stopped THEN snapshot changes are no longer stored`() =
+        runTest(testDispatcher) {
+            val snapshot = TabsSnapshot(normalTabs = listOf(coordinatorTab(id = "1", lastAccess = 123L)))
+            emitSnapshot(snapshot)
+            val feature = startFeature()
+
+            verifyStored(syncTab(id = "1", lastUsed = 123L))
 
             feature.stop()
-            // Run the flow.
-            store.dispatch(TabListAction.RemoveAllPrivateTabsAction)
+            emitSnapshot(snapshot.copy(normalTabs = snapshot.normalTabs.map { it.copy(lastAccess = 300L) }))
 
-            verify(tabsStorage, never()).store(listOf()) // any() is not working so we send garbage
+            verifyNoMoreInteractions(tabsStorage)
         }
 
     @Test
     fun `getSyncedTabs matches tabs with FxA devices`() =
         runTest(testDispatcher) {
-            val feature =
-                spy(
-                    SyncedTabsStorage(
-                        accountManager,
-                        store,
-                        tabsStorage,
-                        0,
-                        dispatcher = testDispatcher,
-                    )
-                )
+            val feature = spy(createFeature())
             val device1 =
                 Device(
                     id = "client1",
@@ -221,32 +327,14 @@ class SyncedTabsStorageTest {
     @Test
     fun `getSyncedTabs returns empty list if syncClients() is null`() =
         runTest(testDispatcher) {
-            val feature =
-                spy(
-                    SyncedTabsStorage(
-                        accountManager,
-                        store,
-                        tabsStorage,
-                        0,
-                        dispatcher = testDispatcher,
-                    )
-                )
+            val feature = spy(createFeature())
             doReturn(null).`when`(feature).syncClients()
             assertEquals(emptyList<SyncedDeviceTabs>(), feature.getSyncedDeviceTabs())
         }
 
     @Test
     fun `syncClients returns clients if the account is set and constellation state is set too`() {
-        val feature =
-            spy(
-                SyncedTabsStorage(
-                    accountManager,
-                    store,
-                    tabsStorage,
-                    0,
-                    dispatcher = testDispatcher,
-                )
-            )
+        val feature = spy(createFeature())
         val account: OAuthAccount = mock()
         val constellation: DeviceConstellation = mock()
         val state: ConstellationState = mock()
@@ -272,16 +360,7 @@ class SyncedTabsStorageTest {
 
     @Test
     fun `syncClients returns null if the account is set but constellation state is null`() {
-        val feature =
-            spy(
-                SyncedTabsStorage(
-                    accountManager,
-                    store,
-                    tabsStorage,
-                    0,
-                    dispatcher = testDispatcher,
-                )
-            )
+        val feature = spy(createFeature())
         val account: OAuthAccount = mock()
         val constellation: DeviceConstellation = mock()
         whenever(accountManager.authenticatedAccount()).thenReturn(account)
@@ -292,268 +371,72 @@ class SyncedTabsStorageTest {
 
     @Test
     fun `syncClients returns null if the account is null`() {
-        val feature =
-            spy(
-                SyncedTabsStorage(
-                    accountManager,
-                    store,
-                    tabsStorage,
-                    0,
-                    dispatcher = testDispatcher,
-                )
-            )
+        val feature = spy(createFeature())
         whenever(accountManager.authenticatedAccount()).thenReturn(null)
         assertEquals(null, feature.syncClients())
     }
 
-    @Test
-    fun `tabs are stored when loaded`() =
-        runTest(testDispatcher) {
-            val store =
-                BrowserStore(
-                    BrowserState(
-                        tabs =
-                            listOf(
-                                createTab(
-                                    id = "tab1",
-                                    url = "https://www.mozilla.org",
-                                    lastAccess = 123L,
-                                    createdAt = 123L,
-                                ),
-                                createTab(
-                                    id = "tab2",
-                                    url = "https://www.foo.bar",
-                                    lastAccess = 124L,
-                                    createdAt = 124L,
-                                ),
-                            ),
-                        selectedTabId = "tab1",
-                    )
-                )
-            val feature =
-                spy(
-                    SyncedTabsStorage(
-                        accountManager,
-                        store,
-                        tabsStorage,
-                        0,
-                        debounceMillis = 0,
-                        dispatcher = testDispatcher,
-                    )
-                )
-            feature.start()
+    private fun createFeature() =
+        SyncedTabsStorage(
+            accountManager = accountManager,
+            tabsStorage = tabsStorage,
+            tabDataCoordinator = tabDataCoordinator,
+            debounceMillis = 0,
+            dispatcher = testDispatcher,
+        )
+
+    /** Starts a feature, which is stopped after the test, and lets it collect the current snapshot. */
+    private fun startFeature(): SyncedTabsStorage =
+        createFeature().also {
+            startedFeature = it
+            it.start()
             testDispatcher.scheduler.advanceUntilIdle()
-
-            // Tabs are only stored when initial state is collected, since they are already loaded
-            verify(tabsStorage, times(1))
-                .store(
-                    listOf(
-                        Tab(
-                            history = listOf(TabEntry(title = "", url = "https://www.mozilla.org", iconUrl = null)),
-                            active = 0,
-                            lastUsed = 123L,
-                            true,
-                        ),
-                        Tab(
-                            history = listOf(TabEntry(title = "", url = "https://www.foo.bar", iconUrl = null)),
-                            active = 0,
-                            lastUsed = 124L,
-                            true,
-                        ),
-                    )
-                )
-
-            // Change a tab besides loading it
-            store.dispatch(ContentAction.UpdateProgressAction("tab1", 50))
-            testDispatcher.scheduler.advanceUntilIdle()
-
-            reset(tabsStorage)
-
-            verify(tabsStorage, never()).store(any())
         }
 
-    @Test
-    fun `only loaded tabs are stored on load`() =
-        runTest(testDispatcher) {
-            val store =
-                BrowserStore(
-                    BrowserState(
-                        tabs =
-                            listOf(
-                                createUnloadedTab(
-                                    id = "tab1",
-                                    url = "https://www.mozilla.org",
-                                    lastAccess = 123L,
-                                    createdAt = 123L,
-                                ),
-                                createUnloadedTab(
-                                    id = "tab2",
-                                    url = "https://www.foo.bar",
-                                    lastAccess = 124L,
-                                    createdAt = 124L,
-                                ),
-                            ),
-                        selectedTabId = "tab1",
-                    )
-                )
-            val feature =
-                spy(
-                    SyncedTabsStorage(
-                        accountManager,
-                        store,
-                        tabsStorage,
-                        0,
-                        debounceMillis = 0,
-                        dispatcher = testDispatcher,
-                    )
-                )
-            feature.start()
+    private fun emitSnapshot(snapshot: TabsSnapshot) {
+        tabDataCoordinator.tabsSnapshot.value = snapshot
+        testDispatcher.scheduler.advanceUntilIdle()
+    }
 
-            store.dispatch(ContentAction.UpdateLoadingStateAction("tab1", false))
-            testDispatcher.scheduler.advanceUntilIdle()
+    private suspend fun verifyStored(vararg tabs: Tab, tabGroups: Map<String, TabGroup> = emptyMap()) {
+        verify(tabsStorage).store(tabs = tabs.toList(), tabGroups = tabGroups)
+    }
 
-            verify(tabsStorage)
-                .store(
-                    listOf(
-                        Tab(
-                            history = listOf(TabEntry(title = "", url = "https://www.mozilla.org", iconUrl = null)),
-                            active = 0,
-                            lastUsed = 123L,
-                            true,
-                        )
-                    )
-                )
-        }
+    private fun coordinatorTab(
+        id: String,
+        lastAccess: Long,
+        private: Boolean = false,
+        inactive: Boolean = false,
+        loading: Boolean = false,
+        tabGroupId: String? = null,
+    ) =
+        CoordinatorTab(
+            id = id,
+            url = "https://www.mozilla.org/$id",
+            title = "Tab $id",
+            private = private,
+            inactive = inactive,
+            lastAccess = lastAccess,
+            tabGroupId = tabGroupId,
+            loading = loading,
+        )
 
-    @Test
-    fun `tabs are stored when selected tab changes`() =
-        runTest(testDispatcher) {
-            val store =
-                BrowserStore(
-                    BrowserState(
-                        tabs =
-                            listOf(
-                                createTab(id = "tab1", url = "https://www.mozilla.org", lastAccess = 123L),
-                                createTab(id = "tab2", url = "https://www.foo.bar", lastAccess = 124L),
-                            ),
-                        selectedTabId = "tab1",
-                    )
-                )
-            val feature =
-                spy(
-                    SyncedTabsStorage(
-                        accountManager,
-                        store,
-                        tabsStorage,
-                        System.currentTimeMillis() * 2,
-                        debounceMillis = 0,
-                        dispatcher = testDispatcher,
-                    )
-                )
-            feature.start()
-            testDispatcher.scheduler.advanceUntilIdle()
+    private fun coordinatorTabGroup(id: String, title: String, theme: String, closed: Boolean = false) =
+        CoordinatorTabGroup(
+            id = id,
+            title = title,
+            theme = theme,
+            closed = closed,
+            lastModified = 0L,
+            tabIds = emptyList(),
+        )
 
-            store.dispatch(TabListAction.SelectTabAction("tab2"))
-            testDispatcher.scheduler.advanceUntilIdle()
-
-            verify(tabsStorage, times(2))
-                .store(
-                    listOf(
-                        Tab(
-                            history = listOf(TabEntry(title = "", url = "https://www.mozilla.org", iconUrl = null)),
-                            active = 0,
-                            lastUsed = 123L,
-                            false,
-                        ),
-                        Tab(
-                            history = listOf(TabEntry(title = "", url = "https://www.foo.bar", iconUrl = null)),
-                            active = 0,
-                            lastUsed = 124L,
-                            false,
-                        ),
-                    )
-                )
-        }
-
-    @Test
-    fun `tabs are stored when lastAccessed is changed for any tab`() =
-        runTest(testDispatcher) {
-            val store =
-                BrowserStore(
-                    BrowserState(
-                        tabs =
-                            listOf(
-                                createTab(
-                                    id = "tab1",
-                                    url = "https://www.mozilla.org",
-                                    lastAccess = 123L,
-                                    createdAt = 123L,
-                                ),
-                                createTab(
-                                    id = "tab2",
-                                    url = "https://www.foo.bar",
-                                    lastAccess = 124L,
-                                    createdAt = 124L,
-                                ),
-                            ),
-                        selectedTabId = "tab1",
-                    )
-                )
-            val feature =
-                spy(
-                    SyncedTabsStorage(
-                        accountManager,
-                        store,
-                        tabsStorage,
-                        0,
-                        debounceMillis = 0,
-                        dispatcher = testDispatcher,
-                    )
-                )
-            feature.start()
-            testDispatcher.scheduler.advanceUntilIdle()
-
-            store.dispatch(LastAccessAction.UpdateLastAccessAction("tab1", 300L))
-            testDispatcher.scheduler.advanceUntilIdle()
-
-            verify(tabsStorage, times(1))
-                .store(
-                    listOf(
-                        Tab(
-                            history = listOf(TabEntry(title = "", url = "https://www.mozilla.org", iconUrl = null)),
-                            active = 0,
-                            lastUsed = 123L,
-                            true,
-                        ),
-                        Tab(
-                            history = listOf(TabEntry(title = "", url = "https://www.foo.bar", iconUrl = null)),
-                            active = 0,
-                            lastUsed = 124L,
-                            true,
-                        ),
-                    )
-                )
-            verify(tabsStorage, times(1))
-                .store(
-                    listOf(
-                        Tab(
-                            history = listOf(TabEntry(title = "", url = "https://www.mozilla.org", iconUrl = null)),
-                            active = 0,
-                            lastUsed = 300L,
-                            true,
-                        ),
-                        Tab(
-                            history = listOf(TabEntry(title = "", url = "https://www.foo.bar", iconUrl = null)),
-                            active = 0,
-                            lastUsed = 124L,
-                            true,
-                        ),
-                    )
-                )
-        }
-
-    private fun createUnloadedTab(id: String, url: String, lastAccess: Long, createdAt: Long = lastAccess) =
-        createTab(id = id, url = url, lastAccess = lastAccess, createdAt = createdAt).run {
-            copy(content = this.content.copy(loading = true))
-        }
+    private fun syncTab(id: String, lastUsed: Long, inactive: Boolean = false, tabGroup: String = "") =
+        Tab(
+            history = listOf(TabEntry(title = "Tab $id", url = "https://www.mozilla.org/$id", iconUrl = null)),
+            active = 0,
+            lastUsed = lastUsed,
+            inactive = inactive,
+            tabGroup = tabGroup,
+        )
 }

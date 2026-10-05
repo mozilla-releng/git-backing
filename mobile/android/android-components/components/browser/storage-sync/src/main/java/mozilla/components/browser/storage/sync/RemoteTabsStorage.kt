@@ -12,9 +12,11 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.withContext
+import mozilla.appservices.remotetabs.LocalTabsInfo
 import mozilla.appservices.remotetabs.PendingCommand
 import mozilla.appservices.remotetabs.RemoteCommand
 import mozilla.appservices.remotetabs.RemoteTab
+import mozilla.appservices.remotetabs.TabGroup
 import mozilla.appservices.remotetabs.TabsApiException as RemoteTabProviderException
 import mozilla.appservices.remotetabs.TabsStore as RemoteTabsProvider
 import mozilla.components.concept.base.crash.CrashReporting
@@ -45,26 +47,35 @@ open class RemoteTabsStorage(
     }
 
     /**
-     * Store the locally opened tabs.
+     * Store the locally opened tabs and tab groups.
      *
      * @param tabs The list of opened tabs, for all opened non-private windows, on this device.
+     * @param tabGroups The tab groups on this device, keyed by ID. Each tab's [Tab.tabGroup] refers to one of these
+     *   IDs.
      */
-    suspend fun store(tabs: List<Tab>) {
+    suspend fun store(tabs: List<Tab>, tabGroups: Map<String, TabGroup>) {
         return withContext(scope.coroutineContext) {
             try {
-                api.setLocalTabs(
-                    tabs.map {
-                        val activeTab = it.active()
-                        val urlHistory = listOf(activeTab.url) + it.previous().reversed().map { it.url }
-                        RemoteTab(
-                            activeTab.title.toWellFormed(),
-                            urlHistory,
-                            activeTab.iconUrl,
-                            it.lastUsed,
-                            it.inactive,
-                        )
-                    }
+                api.setLocalTabsInfo(
+                    LocalTabsInfo(
+                        tabs =
+                            tabs.map { tab ->
+                                val activeTab = tab.active()
+                                val urlHistory = listOf(activeTab.url) + tab.previous().reversed().map { it.url }
+                                RemoteTab(
+                                    title = activeTab.title.toWellFormed(),
+                                    urlHistory = urlHistory,
+                                    icon = activeTab.iconUrl,
+                                    lastUsed = tab.lastUsed,
+                                    inactive = tab.inactive,
+                                    tabGroupId = tab.tabGroup,
+                                )
+                            },
+                        tabGroups = tabGroups,
+                        windows = mapOf(),
+                    )
                 )
+
                 logger.info("Told the tabs store we have ${tabs.size}")
             } catch (e: RemoteTabProviderException) {
                 logger.error("Failed to tell the tabs store about our tabs", e)
@@ -306,6 +317,7 @@ data class Tab(
     val active: Int,
     val lastUsed: Long,
     val inactive: Boolean,
+    val tabGroup: String = "",
 ) {
     /** The current active tab entry. In other words, this is the page that's currently shown for a tab. */
     fun active(): TabEntry {

@@ -26,6 +26,7 @@ import mozilla.components.browser.state.action.MediaSessionAction
 import mozilla.components.browser.state.action.TabListAction
 import mozilla.components.browser.state.state.BrowserState
 import mozilla.components.browser.state.state.MediaSessionState
+import mozilla.components.browser.state.state.TabSessionState
 import mozilla.components.browser.state.state.createCustomTab
 import mozilla.components.browser.state.state.createTab
 import mozilla.components.browser.state.store.BrowserStore
@@ -144,6 +145,27 @@ class DefaultTabRepositoryTest {
         runCurrent()
 
         assertEquals(expected = 100L, actual = emissions.last().tabs.single().lastAccess)
+    }
+
+    @Test
+    fun `WHEN a tab is loading THEN it is mapped as loading`() = runTest {
+        val tab = createLoadingTab(id = "1")
+        val emissions = observeTabFlow(BrowserState(tabs = listOf(tab)))
+
+        assertTrue { emissions.last().tabs.single().loading }
+    }
+
+    @Test
+    fun `WHEN a tab finishes loading THEN the updated loading state is emitted`() = runTest {
+        val tab = createLoadingTab(id = "1")
+        val browserStore = BrowserStore(initialState = BrowserState(tabs = listOf(tab)))
+        val emissions = observeTabFlow(browserStore)
+
+        browserStore.dispatch(ContentAction.UpdateLoadingStateAction(sessionId = "1", loading = false))
+        runCurrent()
+
+        assertEquals(expected = 2, actual = emissions.size)
+        assertFalse { emissions.last().tabs.single().loading }
     }
 
     @Test
@@ -323,8 +345,6 @@ class DefaultTabRepositoryTest {
         val browserStore = BrowserStore(initialState = BrowserState(tabs = listOf(createTab(url = URL, id = "1"))))
         val emissions = observeTabFlow(browserStore)
 
-        browserStore.dispatch(ContentAction.UpdateLoadingStateAction(sessionId = "1", loading = true))
-        runCurrent()
         browserStore.dispatch(ContentAction.UpdateProgressAction(sessionId = "1", progress = 50))
         runCurrent()
 
@@ -363,6 +383,9 @@ class DefaultTabRepositoryTest {
 
     private fun mediaSessionState(playbackState: MediaSession.PlaybackState): MediaSessionState =
         MediaSessionState(controller = mockk(), playbackState = playbackState)
+
+    private fun createLoadingTab(id: String): TabSessionState =
+        createTab(url = URL, id = id).let { it.copy(content = it.content.copy(loading = true)) }
 
     private fun createBrowserStore(tabIds: List<String>, selectedTabId: String? = null): BrowserStore =
         BrowserStore(
