@@ -107,7 +107,7 @@ class nsBaseClipboard : public nsIClipboard {
   // Same as GetData, but leaves the paste content analysis check to the
   // caller. aRequestingWindowContext is only used to decide whether the
   // requester may read a copy kept in the clipboard cache (see
-  // ClipboardCache::SetKeptCopy). This can go away once
+  // ClipboardCache::Update). This can go away once
   // ClipboardContentAnalysisParent uses GetDataSnapshot (bug 1908280).
   nsresult GetDataWithoutContentAnalysis(
       nsITransferable* aTransferable, ClipboardType aWhichClipboard,
@@ -220,12 +220,7 @@ class nsBaseClipboard : public nsIClipboard {
 
     // The principal of the copied data, or failing that of the copying
     // document.
-    already_AddRefed<nsIPrincipal> GetSourcePrincipal() const;
-
-    // Whether aRequestingWindow may read this copy while the clipboard cache
-    // keeps it: only web content in the copying page and site may, and only
-    // while content analysis is enabled.
-    bool MayBeReadBy(mozilla::dom::WindowContext* aRequestingWindow) const;
+    nsIPrincipal* GetSourcePrincipal() const;
 
     const nsCOMPtr<nsITransferable> mTransferable;
     const nsCOMPtr<nsIClipboardOwner> mOwner;
@@ -257,7 +252,7 @@ class nsBaseClipboard : public nsIClipboard {
 
   // Replaces the clipboard contents with a localized notice that the copy was
   // not permitted.
-  void WriteCopyBlockedPlaceholder(ClipboardType aWhichClipboard);
+  bool WriteCopyBlockedPlaceholder(ClipboardType aWhichClipboard);
 
   // Drops any deferred copy for this clipboard type, completing it with
   // aReason.  No-op if there isn't one.
@@ -355,38 +350,26 @@ class nsBaseClipboard : public nsIClipboard {
       mSequenceNumber = aSequenceNumber;
       mInnerWindowId = std::move(aInnerWindowId);
     }
-    nsITransferable* GetTransferable() const { return mTransferable; }
-    nsIClipboardOwner* GetClipboardOwner() const { return mClipboardOwner; }
-    int32_t GetSequenceNumber() const { return mSequenceNumber; }
-    mozilla::Maybe<uint64_t> GetInnerWindowId() const { return mInnerWindowId; }
-
-    // Fills aTransferable from aCachedTransferable, which is either the
-    // cached transferable or a kept copy's.
-    static nsresult GetData(nsITransferable* aCachedTransferable,
-                            nsITransferable* aTransferable);
-
     /**
      * Keep aPendingCopy, which has not (or not yet) been written to the native
      * clipboard, alongside the cached native clipboard data so that web
      * content in the copying page and site can still read it (see
-     * PendingCopy::MayBeReadBy). It is keyed to aSequenceNumber, the sequence
-     * number of whatever the native clipboard holds, and dropped once that
-     * changes or the copying page goes away.
+     * nsBaseClipboard::GetCachedData). It is keyed to aSequenceNumber, the
+     * sequence number of whatever the native clipboard holds, and dropped once
+     * that changes. It is no longer read once the copying page goes away.
      *
-     * Returns false, keeping nothing, if the copy's source can't be
-     * identified.
+     * If aSequenceNumber differs from the cached one, the stale cached data is
+     * cleared first. Nothing is kept if the copy's source can't be identified.
      */
-    bool SetKeptCopy(PendingCopy* aPendingCopy, int32_t aSequenceNumber);
-    // Keys the kept copy to aSequenceNumber, which the native clipboard got
-    // when we wrote something else to it (such as a notice saying why the
-    // copy isn't there).
-    void RekeyKeptCopy(int32_t aSequenceNumber);
-    // Stops keeping the kept copy, if any, and returns it.
-    RefPtr<PendingCopy> DropKeptCopy();
+    void Update(PendingCopy* aPendingCopy, int32_t aSequenceNumber);
+
+    void BindKeptCopyToCurrentSequenceNumber(PendingCopy* aPendingCopy);
+
+    nsITransferable* GetTransferable() const { return mTransferable; }
+    nsIClipboardOwner* GetClipboardOwner() const { return mClipboardOwner; }
+    int32_t GetSequenceNumber() const { return mSequenceNumber; }
+    mozilla::Maybe<uint64_t> GetInnerWindowId() const { return mInnerWindowId; }
     PendingCopy* GetKeptCopy() const { return mKeptCopy; }
-    int32_t GetKeptCopySequenceNumber() const {
-      return mKeptCopySequenceNumber;
-    }
 
    private:
     nsCOMPtr<nsITransferable> mTransferable;
@@ -395,21 +378,46 @@ class nsBaseClipboard : public nsIClipboard {
     mozilla::Maybe<uint64_t> mInnerWindowId;
     // A copy that has not (or not yet) been written to the native clipboard,
     // kept so that web content in the copying page and site can still read it
-    // (see SetKeptCopy).
+    // (see Update).
     RefPtr<PendingCopy> mKeptCopy;
-    // The native clipboard sequence number mKeptCopy is keyed to. The kept
-    // copy is dropped once the native clipboard's sequence number no longer
-    // matches.
-    int32_t mKeptCopySequenceNumber = -1;
   };
 
   // What a requester reads from the clipboard cache.
-  struct CachedDataForReading {
+  class CachedDataForReading final {
+   public:
+    CachedDataForReading(nsITransferable* aTransferable,
+                         int32_t aSequenceNumber,
+                         mozilla::Maybe<uint64_t> aInnerWindowId,
+                         bool aIsFromKeptCopy)
+        : mTransferable(aTransferable),
+          mSequenceNumber(aSequenceNumber),
+          mInnerWindowId(aInnerWindowId),
+          mIsFromKeptCopy(aIsFromKeptCopy) {
+      MOZ_ASSERT(mTransferable);
+      MOZ_ASSERT(mSequenceNumber >= 0);
+    }
+    CachedDataForReading(const PendingCopy* aKeptCopy, int32_t aSequenceNumber)
+        : CachedDataForReading(
+              aKeptCopy->mTransferable, aSequenceNumber,
+              mozilla::Some(aKeptCopy->mWindowContext->InnerWindowId()), true) {
+    }
+
+    nsITransferable* Transferable() const { return mTransferable; }
+    int32_t SequenceNumber() const { return mSequenceNumber; }
+    mozilla::Maybe<uint64_t> InnerWindowId() const { return mInnerWindowId; }
+    bool IsFromKeptCopy() const { return mIsFromKeptCopy; }
+
+    // Fills aTransferable from mTransferable, which is either the cached
+    // transferable or a kept copy's.
+    nsresult GetData(nsITransferable& aTransferable) const;
+
+   private:
     nsCOMPtr<nsITransferable> mTransferable;
     int32_t mSequenceNumber = -1;
+    mozilla::Maybe<uint64_t> mInnerWindowId;
     // A kept copy is not on the native clipboard, so the native clipboard
     // must not fill in flavors it lacks.
-    bool mIsKeptCopy = false;
+    bool mIsFromKeptCopy = false;
   };
 
   void MaybeRetryGetAvailableFlavors(
@@ -419,35 +427,29 @@ class nsBaseClipboard : public nsIClipboard {
       mozilla::dom::WindowContext* aRequestingWindowContext,
       nsIPrincipal* aRequestingPrincipal);
 
-  // Return clipboard cache if the cached data is valid, otherwise clear the
-  // cached data and returns null.
-  ClipboardCache* GetClipboardCacheIfValid(ClipboardType aClipboardType);
-
-  // Return the copy kept in the clipboard cache if it is still valid,
-  // otherwise drop it and return null.
-  PendingCopy* GetKeptCopyIfValid(ClipboardType aClipboardType);
-
-  // Return the copy kept in the clipboard cache if it is valid and
-  // aRequestingWindowContext may read it, otherwise null.
-  PendingCopy* GetKeptCopyForReading(
+  // The valid cached data aRequestingWindowContext would read: the copy kept
+  // for its page if there is one, otherwise the data we put on the native
+  // clipboard, regardless of widget.clipboard.use-cached-data.enabled.
+  mozilla::Maybe<CachedDataForReading> GetCachedData(
       ClipboardType aClipboardType,
       mozilla::dom::WindowContext* aRequestingWindowContext);
 
   // What aRequestingWindowContext reads from the clipboard cache: the copy
   // kept for its page if there is one, otherwise the data we put on the
   // native clipboard if widget.clipboard.use-cached-data.enabled is on.
-  mozilla::Maybe<CachedDataForReading> GetClipboardCacheForReading(
+  mozilla::Maybe<CachedDataForReading> GetCachedDataForReading(
       ClipboardType aClipboardType,
       mozilla::dom::WindowContext* aRequestingWindowContext);
 
   // Return whether aRequestingPrincipal is allowed to see the web custom
   // formats currently on the clipboard, see
   // clipboard.readCrossOriginCustomFormats.enabled.
-  bool CanReadWebCustomFormats(ClipboardType aClipboardType,
-                               nsIPrincipal* aRequestingPrincipal);
+  bool CanReadWebCustomFormats(
+      ClipboardType aClipboardType, nsIPrincipal* aRequestingPrincipal,
+      mozilla::dom::WindowContext* aRequestingWindowContext);
 
-  mozilla::Result<nsTArray<nsCString>, nsresult> GetFlavorsFromClipboardCache(
-      ClipboardType aClipboardType);
+  mozilla::Result<nsTArray<nsCString>, nsresult> GetFlavorsFromCachedData(
+      const CachedDataForReading& aCachedData);
 
   nsresult GetDataImpl(nsITransferable* aTransferable, uint64_t aThreshold,
                        ClipboardType aWhichClipboard,
