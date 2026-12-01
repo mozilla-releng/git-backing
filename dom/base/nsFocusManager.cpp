@@ -4738,16 +4738,27 @@ nsresult nsFocusManager::GetNextTabbableContent(
         return NS_OK;
       }
 
-      // look for the next or previous content node in tree order
-      iterStartContent = aForward ? iterStartContent->GetNextNode()
-                                  : iterStartContent->GetPrevNode();
+      // look for the next or previous content node in tree order. When going
+      // forward, skip the descendants of a scope owner since its scope has
+      // already been searched.
+      if (aForward) {
+        iterStartContent = IsScopeOwner(iterStartContent)
+                               ? iterStartContent->GetNextNonChildNode()
+                               : iterStartContent->GetNextNode();
+      } else {
+        iterStartContent = iterStartContent->GetPrevNode();
+      }
       if (!iterStartContent) {
         break;
       }
 
       frame = nsLayoutUtils::GetPrimaryOrAreaImageFrame(iterStartContent);
-      // Host without frame, enter its scope.
-      if (!frame && IsScopeOwner(iterStartContent)) {
+      // Enter the scope of a top-level scope owner without frame. When going
+      // backward, nested scope owners are reached before their top-level scope
+      // owner, which is the one to enter, and the scope of a top-level scope
+      // owner with frame must be searched before the owner itself.
+      if ((!frame || !aForward) && IsScopeOwner(iterStartContent) &&
+          !FindScopeOwner(iterStartContent)) {
         int32_t tabIndex = ScopeOwnerTabIndexValue(iterStartContent);
         if (tabIndex >= 0 &&
             (aIgnoreTabIndex || aCurrentTabIndex == tabIndex)) {
