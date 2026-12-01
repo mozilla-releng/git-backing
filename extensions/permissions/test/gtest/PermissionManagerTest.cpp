@@ -47,3 +47,30 @@ MOZ_GTEST_BENCH_F(PermissionManagerTester,
                           mPrincipal, mNonExistentType, &result);
                     }
                   });
+
+static nsCOMPtr<nsIPrincipal> PrincipalForHost(const nsACString& aHost) {
+  nsCOMPtr<nsIURI> uri;
+  nsresult rv = NS_NewURI(getter_AddRefs(uri), "https://"_ns + aHost);
+  MOZ_RELEASE_ASSERT(NS_SUCCEEDED(rv));
+  return BasePrincipal::CreateContentPrincipal(uri, OriginAttributes());
+}
+
+TEST(PermissionManager, GetAllKeysForPrincipalLongHost)
+{
+  // 121 one-letter labels plus ".example.com" is 253 characters.
+  nsAutoCString labels;
+  for (int i = 0; i < 121; ++i) {
+    labels.AppendLiteral("a.");
+  }
+  nsAutoCString host = labels + "example.com"_ns;
+  ASSERT_EQ(host.Length(), 253u);
+
+  nsCOMPtr<nsIPrincipal> principal = PrincipalForHost(host);
+  auto pairs = PermissionManager::GetAllKeysForPrincipal(principal);
+  ASSERT_EQ(pairs.Length(), 122u);
+  EXPECT_TRUE(pairs.LastElement().first.EqualsLiteral("https://example.com"));
+
+  nsCOMPtr<nsIPrincipal> longPrincipal = PrincipalForHost("a"_ns + host);
+  auto longPairs = PermissionManager::GetAllKeysForPrincipal(longPrincipal);
+  EXPECT_EQ(longPairs.Length(), 1u);
+}

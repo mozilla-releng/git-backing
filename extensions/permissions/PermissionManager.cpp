@@ -57,6 +57,7 @@
 #include "nsStringFwd.h"
 #include "nsTHashSet.h"
 #include "nsToolkitCompsCID.h"
+#include "nsURLHelper.h"
 
 using namespace mozilla::dom;
 
@@ -405,6 +406,12 @@ nsresult GetPrincipal(nsIURI* aURI, nsIPrincipal** aPrincipal) {
 }
 
 nsCString GetNextSubDomainForHost(const nsACString& aHost) {
+  // Hosts that necko refuses to resolve can never be loaded, so don't walk
+  // their parent domains. This bounds the walk for pathologically long hosts.
+  if (!net_IsValidDNSHost(aHost)) {
+    return ""_ns;
+  }
+
   nsCString subDomain;
   nsCOMPtr<nsIEffectiveTLDService> etld =
       mozilla::components::EffectiveTLD::Service();
@@ -440,6 +447,17 @@ already_AddRefed<nsIURI> GetNextSubDomainURI(nsIURI* aURI) {
   }
 
   return uri.forget();
+}
+
+// Like nsIPrincipal::GetNextSubDomainPrincipal(), but returns `nullptr` for
+// hosts that necko refuses to resolve, see GetNextSubDomainForHost().
+already_AddRefed<nsIPrincipal> GetNextSubDomainPrincipal(
+    nsIPrincipal* aPrincipal) {
+  nsAutoCString host;
+  if (NS_FAILED(aPrincipal->GetAsciiHost(host)) || !net_IsValidDNSHost(host)) {
+    return nullptr;
+  }
+  return aPrincipal->GetNextSubDomainPrincipal();
 }
 
 nsresult UpgradeHostToOriginAndInsert(
@@ -3359,7 +3377,7 @@ PermissionManager::PermissionHashKey* PermissionManager::GetPermissionHashKey(
   // If aExactHostMatch wasn't true, we can check if the base domain has a
   // permission entry.
   if (!aExactHostMatch) {
-    nsCOMPtr<nsIPrincipal> principal = aPrincipal->GetNextSubDomainPrincipal();
+    nsCOMPtr<nsIPrincipal> principal = GetNextSubDomainPrincipal(aPrincipal);
     if (principal) {
       return GetPermissionHashKey(principal, aType, aExactHostMatch);
     }
@@ -3960,7 +3978,7 @@ PermissionManager::GetAllKeysForPrincipal(nsIPrincipal* aPrincipal) {
     }
 
     (void)GetOriginFromPrincipal(prin, false, pair->second);
-    prin = prin->GetNextSubDomainPrincipal();
+    prin = GetNextSubDomainPrincipal(prin);
     // Get the next subdomain principal and loop back around.
   }
 
