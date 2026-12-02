@@ -249,7 +249,9 @@ export var TabCrashHandler = {
    *        launch, while the browser's own content process keeps running.
    */
   onSelectedBrowserCrash(browser, restartRequired, launchFailed = false) {
-    if (!browser.isRemoteBrowser) {
+    // A process switch can fail to launch for a browser that isn't remote,
+    // for example after an earlier launch failure made it non-remote.
+    if (!browser.isRemoteBrowser && !launchFailed) {
       console.error("Selected crashed browser is not remote.");
       return;
     }

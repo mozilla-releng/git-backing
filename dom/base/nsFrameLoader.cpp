@@ -2791,7 +2791,7 @@ bool nsFrameLoader::TryRemoteBrowser() {
   // Check if we should report a browser-crashed error because the browser
   // failed to start.
   if (XRE_IsParentProcess() && mOwnerContent && mOwnerContent->IsXULElement()) {
-    MaybeNotifyCrashed(nullptr, ContentParentId(), nullptr);
+    MaybeNotifyCrashed(mPendingBrowsingContext, ContentParentId(), nullptr);
   }
 
   return false;
