@@ -585,7 +585,7 @@ class CanonicalBrowsingContext final : public BrowsingContext {
    private:
     friend class CanonicalBrowsingContext;
 
-    void ProcessLaunchFailed();
+    void ProcessLaunchFailed(nsresult aRv);
 
     ~PendingRemotenessChange();
     MOZ_CAN_RUN_SCRIPT

@@ -1086,7 +1086,10 @@ RefPtr<ContentParent::LaunchPromise> ContentParent::WaitForLaunchAsync(
         MOZ_LOG(ContentParent::GetLog(), LogLevel::Debug,
                 ("WaitForLaunchAsync: async, rejected"));
         self->LaunchSubprocessReject();
-        return LaunchPromise::CreateAndReject(NS_ERROR_FAILURE, __func__);
+        return LaunchPromise::CreateAndReject(
+            aValue.IsReject() ? aValue.RejectValue().Result()
+                              : NS_ERROR_FAILURE,
+            __func__);
       });
 }
 
