@@ -10205,7 +10205,10 @@ export class Tabbrowser {
       if (this.selectedBrowser == browser) {
         lazy.TabCrashHandler.onSelectedBrowserCrash(
           browser,
-          isRestartRequiredCrash
+          isRestartRequiredCrash,
+          // A restart-required event without a child ID means the content
+          // process for the load didn't launch, so it will never shut down.
+          isRestartRequiredCrash && !event.childID
         );
       } else {
         lazy.TabCrashHandler.onBackgroundBrowserCrash(

@@ -3680,9 +3680,15 @@ static mozilla::Result<bool, nsresult> BuildIDMismatchMemoryAndDisk() {
 #endif    // !ANDROID
 }
 
+/* static */
+bool nsFrameLoader::InstalledBuildIDDiffers() {
+  return BuildIDMismatchMemoryAndDisk().unwrapOr(true);
+}
+
 void nsFrameLoader::MaybeNotifyCrashed(BrowsingContext* aBrowsingContext,
                                        ContentParentId aChildID,
-                                       mozilla::ipc::MessageChannel* aChannel) {
+                                       mozilla::ipc::MessageChannel* aChannel,
+                                       bool aNeedsRestart) {
   if (mTabProcessCrashFired) {
     return;
   }
@@ -3743,6 +3749,9 @@ void nsFrameLoader::MaybeNotifyCrashed(BrowsingContext* aBrowsingContext,
 #endif  // defined(MOZ_TELEMETRY_REPORTING)
       }
     }
+  } else if (aNeedsRestart) {
+    NS_WARNING("Content process did not start after the build ID changed");
+    eventName = u"oop-browser-buildid-mismatch"_ns;
   } else {
     NS_WARNING("No build ID mismatch");
     eventName = u"oop-browser-crashed"_ns;

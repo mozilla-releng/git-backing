@@ -2407,6 +2407,23 @@ bool ContentParent::BeginSubprocessLaunch(ProcessPriority aPriority) {
     return false;
   }
 
+  // Lets tests simulate content processes that fail to launch.
+  if (const char* failLaunch =
+          PR_GetEnv("MOZ_TEST_FAIL_CONTENT_PROCESS_LAUNCH");
+      failLaunch && failLaunch[0] == '1') {
+    NS_WARNING("Failing the content process launch for testing");
+    NS_DispatchToMainThread(
+        NS_NewRunnableFunction("ContentParent::BeginSubprocessLaunch", [] {
+          if (nsCOMPtr<nsIObserverService> obs =
+                  services::GetObserverService()) {
+            obs->NotifyObservers(nullptr, "test-content-process-launch-failed",
+                                 nullptr);
+          }
+        }));
+    MarkAsDead();
+    return false;
+  }
+
   geckoargs::ChildProcessArgs extraArgs;
   geckoargs::sIsForBrowser.Put(IsForBrowser(), extraArgs);
   geckoargs::sNotForBrowser.Put(!IsForBrowser(), extraArgs);

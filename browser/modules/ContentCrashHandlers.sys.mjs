@@ -244,8 +244,11 @@ export var TabCrashHandler = {
    *        The selected browser that just crashed.
    * @param restartRequired (bool)
    *        Whether or not a browser restart is required to recover.
+   * @param launchFailed (bool)
+   *        Whether the content process for the browser's load failed to
+   *        launch, while the browser's own content process keeps running.
    */
-  onSelectedBrowserCrash(browser, restartRequired) {
+  onSelectedBrowserCrash(browser, restartRequired, launchFailed = false) {
     if (!browser.isRemoteBrowser) {
       console.error("Selected crashed browser is not remote.");
       return;
@@ -277,9 +280,9 @@ export var TabCrashHandler = {
     // In the event that the content process failed to launch, then
     // the childID will be 0. In that case, we will never receive
     // a dumpID nor an ipc:content-shutdown observer notification,
-    // so we should flush the queue for childID 0 immediately.
-    if (childID == 0) {
-      this.flushCrashedBrowserQueue(0);
+    // so we should flush the queue immediately.
+    if (childID == 0 || launchFailed) {
+      this.flushCrashedBrowserQueue(childID);
     }
   },
 
@@ -487,6 +490,13 @@ export var TabCrashHandler = {
    *        page instead.
    */
   willShowCrashedTab(browser) {
+    // A restart is the only way to recover from a build ID mismatch, whether
+    // or not the browser's own content process is still running.
+    if (this.restartRequiredBrowsers.has(browser)) {
+      this.sendToRestartRequiredPage(browser);
+      return true;
+    }
+
     let childID = this.browserMap.get(browser);
     // We will only show the tab crash page if:
     // 1) We are aware that this browser crashed
@@ -509,11 +519,7 @@ export var TabCrashHandler = {
         return true;
       }
     } else if (childID === 0) {
-      if (this.restartRequiredBrowsers.has(browser)) {
-        this.sendToRestartRequiredPage(browser);
-      } else {
-        this.sendToTabCrashedPage(browser);
-      }
+      this.sendToTabCrashedPage(browser);
       return true;
     }
 

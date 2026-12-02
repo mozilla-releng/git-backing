@@ -9,6 +9,11 @@ support-files = [
 ]
 tags = "os_integration"
 
+["browser_aboutRestartRequired_launchFail.js"]
+skip-if = [
+  "!fission", # needs a new content process for the cross-site navigation
+]
+
 ["browser_autoSubmitRequest.js"]
 
 ["browser_launchFail.js"]
