@@ -125,7 +125,6 @@
 }
 
 html|div[data-category],
-groupbox[data-category],
 setting-group[data-category] {
   margin: 0 0 var(--space-xlarge);
 }
@@ -136,6 +135,18 @@ html|h1 {
 
 html|h2 {
   margin: var(--space-small) 0 var(--space-xxsmall) 0;
+}
+
+dialog html|fieldset {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+
+dialog html|legend {
+  padding: 0;
 }
 
 description.indent,

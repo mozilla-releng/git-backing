@@ -135,7 +135,9 @@ dialog[inbrowserwindow] {
   padding: var(--space-large) var(--space-medium);
 }
 
-dialog[inbrowserwindow] groupbox,
+dialog[inbrowserwindow] #clearPrivateDataGroupbox,
+dialog[inbrowserwindow] #clearSiteDataGroupbox,
+dialog[inbrowserwindow] #clearOnShutdownGroupbox,
 dialog[inbrowserwindow] #sanitizeEverythingWarningBox,
 dialog[inbrowserwindow] #SanitizeDurationBox {
   margin-inline: var(--space-xsmall);
@@ -149,7 +151,9 @@ dialog[inbrowserwindow] #sanitizeDurationSuffixLabel {
   margin-inline-end: 0;
 }
 
-dialog[inbrowserwindow] groupbox:last-child {
+dialog[inbrowserwindow] #clearPrivateDataGroupbox,
+dialog[inbrowserwindow] #clearSiteDataGroupbox,
+dialog[inbrowserwindow] #clearOnShutdownGroupbox {
   margin-block: var(--space-small) var(--space-xsmall);
 }
 

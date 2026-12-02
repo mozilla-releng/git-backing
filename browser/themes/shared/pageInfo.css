@@ -252,6 +252,18 @@ treechildren::-moz-tree-cell-text(broken) {
 
 /* Security Tab */
 
+#securityPanel html|fieldset {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+
+#securityPanel html|legend {
+  padding: 0;
+}
+
 #securityPanel table {
   margin-bottom: 1em;
 }

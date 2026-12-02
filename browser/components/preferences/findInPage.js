@@ -473,10 +473,9 @@ var gSearchResultsPane = {
           child.classList.remove("visually-hidden");
 
           // Show the preceding search-header if one exists.
-          let groupbox =
-            child.closest("groupbox") || child.closest("[data-category]");
+          let categoryEl = child.closest("[data-category]");
           let groupHeader =
-            groupbox && groupbox.querySelector(".search-header");
+            categoryEl && categoryEl.querySelector(".search-header");
           if (groupHeader) {
             groupHeader.hidden = false;
           }
