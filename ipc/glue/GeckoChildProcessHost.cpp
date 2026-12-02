@@ -971,8 +971,13 @@ bool GeckoChildProcessHost::AsyncLaunch(
                 CHROMIUM_LOG(ERROR)
                     << "Failed to launch "
                     << XRE_GeckoProcessTypeToString(mProcessType)
-                    << " subprocess @" << aError.FunctionName()
-                    << " (Error:" << aError.ErrorCode() << ")";
+                    << " subprocess @" << aError.FunctionName() << " (Error:"
+#if defined(XP_WIN)
+                    << nsPrintfCString("0x%lx", aError.ErrorCode()).get()
+#else
+                    << aError.ErrorCode()
+#endif
+                    << ")";
                 glean::subprocess::launch_failure
                     .Get(nsDependentCString(
                         XRE_GeckoProcessTypeToString(mProcessType)))

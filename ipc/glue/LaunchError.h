@@ -35,8 +35,12 @@ class LaunchError {
   // error code -- usually because the function we've called to determine
   // failure has only a boolean return, but also for when we've detected some
   // internal failure and there's no appropriate `nsresult` for it.
-  explicit LaunchError(StaticString aFunction, ErrorType aError = 0)
-      : mFunction(aFunction), mError(aError) {}
+  //
+  // `aResult` is for callers further up the stack to act on, whereas the
+  // function and error code are only meant for reporting.
+  explicit LaunchError(StaticString aFunction, ErrorType aError = 0,
+                       nsresult aResult = NS_ERROR_FAILURE)
+      : mFunction(aFunction), mError(aError), mResult(aResult) {}
 
 #ifdef WIN32
   // The error code returned by ::GetLastError() is (usually) not an HRESULT.
@@ -46,21 +50,26 @@ class LaunchError {
   // This is not formally necessary -- the error location should suffice to
   // disambiguate -- but it's nice to have it converted when reading through
   // error-values: `0x80070005` is marginally more human-meaningful than `5`.
-  static LaunchError FromWin32Error(StaticString aFunction, DWORD aError) {
-    return LaunchError(aFunction, HRESULT_FROM_WIN32(aError));
+  static LaunchError FromWin32Error(StaticString aFunction, DWORD aError,
+                                    nsresult aResult = NS_ERROR_FAILURE) {
+    return LaunchError(aFunction, HRESULT_FROM_WIN32(aError), aResult);
   }
 #endif
 
   // By design, `nsresult` does not implicitly coerce to an integer.
   LaunchError(StaticString aFunction, nsresult aError)
-      : mFunction(aFunction), mError((ErrorType)aError) {}
+      : mFunction(aFunction),
+        mError((ErrorType)aError),
+        mResult(NS_ERROR_FAILURE) {}
 
   StaticString FunctionName() const { return mFunction; }
   ErrorType ErrorCode() const { return mError; }
+  nsresult Result() const { return mResult; }
 
  private:
   StaticString mFunction;
   ErrorType mError;
+  nsresult mResult;
 };
 
 }  // namespace mozilla::ipc

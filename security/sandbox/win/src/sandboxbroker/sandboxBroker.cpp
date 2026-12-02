@@ -596,6 +596,14 @@ Result<Ok, mozilla::ipc::LaunchError> SandboxBroker::LaunchApp(
     LOG_E("Failed (ResultCode %d) to SpawnTarget with last_error=%lu", result,
           last_error);
 
+    // The target's executable doesn't match ours, for example because an
+    // update replaced it while we kept running.
+    if (result == sandbox::SBOX_ERROR_INVALID_TARGET_BASE_ADDRESS) {
+      return Err(mozilla::ipc::LaunchError::FromWin32Error(
+          "SB::LA::SpawnTarget::ImageMismatch", last_error,
+          NS_ERROR_BUILDID_MISMATCH));
+    }
+
     return Err(mozilla::ipc::LaunchError::FromWin32Error("SB::LA::SpawnTarget",
                                                          last_error));
   }
