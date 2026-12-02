@@ -2514,7 +2514,7 @@ bool nsFrameLoader::EnsureRemoteBrowser() {
   return mRemoteBrowser || TryRemoteBrowser();
 }
 
-bool nsFrameLoader::TryRemoteBrowserInternal() {
+bool nsFrameLoader::TryRemoteBrowserInternal(nsresult* aLaunchResult) {
   NS_ASSERTION(!mRemoteBrowser,
                "TryRemoteBrowser called with a remote browser already?");
   MOZ_DIAGNOSTIC_ASSERT(XRE_IsParentProcess(),
@@ -2712,9 +2712,9 @@ bool nsFrameLoader::TryRemoteBrowserInternal() {
       }
       contentParent = cpm->GetContentProcessById(ContentParentId(mChildID));
     }
-    mRemoteBrowser =
-        ContentParent::CreateBrowser(context, ownerElement, mRemoteType,
-                                     mPendingBrowsingContext, contentParent);
+    mRemoteBrowser = ContentParent::CreateBrowser(
+        context, ownerElement, mRemoteType, mPendingBrowsingContext,
+        contentParent, aLaunchResult);
   }
   if (!mRemoteBrowser) {
     return false;
@@ -2780,7 +2780,8 @@ bool nsFrameLoader::TryRemoteBrowser() {
   // checks are added, they should be added into that function, not here.
 
   // Try to create the internal remote browser.
-  if (TryRemoteBrowserInternal()) {
+  nsresult launchResult = NS_OK;
+  if (TryRemoteBrowserInternal(&launchResult)) {
     return true;
   }
 
@@ -2791,12 +2792,17 @@ bool nsFrameLoader::TryRemoteBrowser() {
   // Check if we should report a browser-crashed error because the browser
   // failed to start.
   if (XRE_IsParentProcess() && mOwnerContent && mOwnerContent->IsXULElement()) {
+    bool needsRestart =
+        NS_FAILED(launchResult) && (launchResult == NS_ERROR_BUILDID_MISMATCH ||
+                                    InstalledBuildIDDiffers());
     // We can be called during layout, and handling the crash can change the
     // browser's remoteness, so notify later.
     NS_DispatchToMainThread(NS_NewRunnableFunction(
         "nsFrameLoader::TryRemoteBrowser",
-        [self = RefPtr{this}, browsingContext = mPendingBrowsingContext]() {
-          self->MaybeNotifyCrashed(browsingContext, ContentParentId(), nullptr);
+        [self = RefPtr{this}, browsingContext = mPendingBrowsingContext,
+         needsRestart]() {
+          self->MaybeNotifyCrashed(browsingContext, ContentParentId(), nullptr,
+                                   needsRestart);
         }));
   }
 

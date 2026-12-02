@@ -124,6 +124,10 @@ class GeckoChildProcessHost
 
   bool WaitForProcessHandle(int32_t aTimeoutMs = 0);
 
+  // For a failed launch, the result from its LaunchError, or NS_ERROR_FAILURE
+  // if it failed without one.
+  nsresult LaunchResult();
+
   // Block until the IPC channel for our subprocess is initialized and
   // the OS process is created.  The subprocess may or may not have
   // connected back to us when this method returns.
@@ -257,6 +261,7 @@ class GeckoChildProcessHost
     PROCESS_CREATED,
     PROCESS_ERROR
   } mProcessState MOZ_GUARDED_BY(mMonitor);
+  nsresult mLaunchResult MOZ_GUARDED_BY(mMonitor) = NS_ERROR_FAILURE;
 
   bool PrepareLaunch(geckoargs::ChildProcessArgs& aExtraOpts);
 
