@@ -272,12 +272,6 @@ radiogroup {
   flex-direction: column;
 }
 
-/******** groupbox *********/
-
-groupbox {
-  flex-direction: column;
-}
-
 /******** draggable elements *********/
 
 toolbar:not([nowindowdrag], [customizing]) {
