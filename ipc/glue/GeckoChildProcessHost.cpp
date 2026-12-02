@@ -1001,6 +1001,10 @@ bool GeckoChildProcessHost::AsyncLaunch(
                 glean::dom_parentprocess::process_launch_errors
                     .Get(telemetryKey)
                     .Add(1);
+                {
+                  MonitorAutoLock lock(mMonitor);
+                  mLaunchResult = aError.Result();
+                }
                 OnProcessLaunchError(aError);
                 return ProcessHandlePromise::CreateAndReject(aError, __func__);
               });
@@ -1043,6 +1047,11 @@ bool GeckoChildProcessHost::WaitForProcessHandle(int32_t aTimeoutMs) {
   MOZ_ASSERT(mProcessState != PROCESS_CREATED || GetChildProcessHandle());
 
   return mProcessState == PROCESS_CREATED;
+}
+
+nsresult GeckoChildProcessHost::LaunchResult() {
+  MonitorAutoLock lock(mMonitor);
+  return mLaunchResult;
 }
 
 bool GeckoChildProcessHost::LaunchAndWaitForProcessHandle(

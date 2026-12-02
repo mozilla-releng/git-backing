@@ -254,7 +254,8 @@ class ContentParent final : public PContentParent,
       const RemoteType& aRemoteType, BrowsingContextGroup* aGroup = nullptr,
       hal::ProcessPriority aPriority =
           hal::ProcessPriority::PROCESS_PRIORITY_FOREGROUND,
-      bool aPreferUsed = false, uint64_t aBrowserId = 0);
+      bool aPreferUsed = false, uint64_t aBrowserId = 0,
+      nsresult* aLaunchResult = nullptr);
 
   /**
    * Create an nsITransferable with the specified data flavor types.
@@ -280,7 +281,8 @@ class ContentParent final : public PContentParent,
    * the content process has finished launching.
    */
   bool WaitForLaunchSync(hal::ProcessPriority aPriority =
-                             hal::ProcessPriority::PROCESS_PRIORITY_FOREGROUND);
+                             hal::ProcessPriority::PROCESS_PRIORITY_FOREGROUND,
+                         nsresult* aLaunchResult = nullptr);
 
   /**
    * Get or create a content process for the given TabContext.  aFrameElement
@@ -290,7 +292,7 @@ class ContentParent final : public PContentParent,
   static already_AddRefed<RemoteBrowser> CreateBrowser(
       const TabContext& aContext, Element* aFrameElement,
       const RemoteType& aRemoteType, BrowsingContext* aBrowsingContext,
-      ContentParent* aOpenerContentParent);
+      ContentParent* aOpenerContentParent, nsresult* aLaunchResult = nullptr);
 
   /**
    * Get all content parents.

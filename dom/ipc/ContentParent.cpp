@@ -1039,11 +1039,18 @@ ContentParent::GetNewOrUsedBrowserProcessAsync(const RemoteType& aRemoteType,
 /*static*/
 UniqueContentParentKeepAlive ContentParent::GetNewOrUsedBrowserProcess(
     const RemoteType& aRemoteType, BrowsingContextGroup* aGroup,
-    ProcessPriority aPriority, bool aPreferUsed, uint64_t aBrowserId) {
+    ProcessPriority aPriority, bool aPreferUsed, uint64_t aBrowserId,
+    nsresult* aLaunchResult) {
   UniqueContentParentKeepAlive contentParent =
       GetNewOrUsedLaunchingBrowserProcess(aRemoteType, aGroup, aPriority,
                                           aPreferUsed, aBrowserId);
-  if (!contentParent || !contentParent->WaitForLaunchSync(aPriority)) {
+  if (!contentParent) {
+    if (aLaunchResult) {
+      *aLaunchResult = NS_ERROR_FAILURE;
+    }
+    return nullptr;
+  }
+  if (!contentParent->WaitForLaunchSync(aPriority, aLaunchResult)) {
     // In case of launch error, stop here.
     return nullptr;
   }
@@ -1093,7 +1100,8 @@ RefPtr<ContentParent::LaunchPromise> ContentParent::WaitForLaunchAsync(
       });
 }
 
-bool ContentParent::WaitForLaunchSync(ProcessPriority aPriority) {
+bool ContentParent::WaitForLaunchSync(ProcessPriority aPriority,
+                                      nsresult* aLaunchResult) {
   MOZ_DIAGNOSTIC_ASSERT(!IsDead());
   if (!IsLaunching()) {
     return true;
@@ -1113,6 +1121,11 @@ bool ContentParent::WaitForLaunchSync(ProcessPriority aPriority) {
     return true;
   }
   // In case of failure.
+  if (aLaunchResult) {
+    nsresult rv =
+        launchSuccess ? NS_ERROR_FAILURE : mSubprocess->LaunchResult();
+    *aLaunchResult = NS_FAILED(rv) ? rv : NS_ERROR_FAILURE;
+  }
   LaunchSubprocessReject();
   return false;
 }
@@ -1296,7 +1309,7 @@ NS_IMETHODIMP ContentParent::ValidatePrincipalXPCOM(nsIPrincipal* aPrincipal,
 already_AddRefed<RemoteBrowser> ContentParent::CreateBrowser(
     const TabContext& aContext, Element* aFrameElement,
     const RemoteType& aRemoteType, BrowsingContext* aBrowsingContext,
-    ContentParent* aOpenerContentParent) {
+    ContentParent* aOpenerContentParent, nsresult* aLaunchResult) {
   AUTO_PROFILER_LABEL("ContentParent::CreateBrowser", OTHER);
 
   MOZ_DIAGNOSTIC_ASSERT(
@@ -1338,7 +1351,7 @@ already_AddRefed<RemoteBrowser> ContentParent::CreateBrowser(
     constructorSender = GetNewOrUsedBrowserProcess(
         remoteType, aBrowsingContext->Group(), PROCESS_PRIORITY_FOREGROUND,
         /* aPreferUsed */ false,
-        /* aBrowserId */ aBrowsingContext->BrowserId());
+        /* aBrowserId */ aBrowsingContext->BrowserId(), aLaunchResult);
     if (!constructorSender) {
       return nullptr;
     }
