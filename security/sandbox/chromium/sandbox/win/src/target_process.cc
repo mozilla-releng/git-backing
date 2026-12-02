@@ -14,6 +14,7 @@
 #include <processenv.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <string.h>
 
 #include <limits>
 #include <memory>
@@ -92,6 +93,51 @@ bool CheckImpersonationToken(HANDLE thread) {
   }
   return !token->IsIdentification();
 }
+
+#if defined(SANDBOX_EXPORTS)
+// Checks that the image at `child_base` in `process` is the same as
+// `local_module`, by comparing their file headers and section tables. The
+// loader doesn't change these when it relocates an image.
+bool IsSameImage(HANDLE process, void* child_base, HMODULE local_module) {
+  const char* local_base = reinterpret_cast<const char*>(local_module);
+  const auto* local_dos_header =
+      reinterpret_cast<const IMAGE_DOS_HEADER*>(local_base);
+  const auto* local_nt_headers = reinterpret_cast<const IMAGE_NT_HEADERS*>(
+      local_base + local_dos_header->e_lfanew);
+  const char* local_file_header_start =
+      reinterpret_cast<const char*>(local_nt_headers);
+  const char* local_sections_start =
+      reinterpret_cast<const char*>(IMAGE_FIRST_SECTION(local_nt_headers));
+  const char* local_headers_end =
+      local_sections_start + local_nt_headers->FileHeader.NumberOfSections *
+                                 sizeof(IMAGE_SECTION_HEADER);
+
+  // A single read covers everything we compare, located using the local
+  // layout. If the child's layout differs, the comparison fails.
+  size_t headers_size = local_headers_end - local_base;
+  std::vector<char> child_headers(headers_size);
+  SIZE_T read = 0;
+  if (!::ReadProcessMemory(process, child_base, child_headers.data(),
+                           headers_size, &read) ||
+      read != headers_size) {
+    return false;
+  }
+
+  if (reinterpret_cast<const IMAGE_DOS_HEADER*>(child_headers.data())
+          ->e_lfanew != local_dos_header->e_lfanew) {
+    return false;
+  }
+
+  // Compare the signature and file header together.
+  size_t file_header_offset = local_file_header_start - local_base;
+  size_t file_header_size = offsetof(IMAGE_NT_HEADERS, OptionalHeader);
+  size_t sections_offset = local_sections_start - local_base;
+  return !memcmp(child_headers.data() + file_header_offset,
+                 local_file_header_start, file_header_size) &&
+         !memcmp(child_headers.data() + sections_offset, local_sections_start,
+                 headers_size - sections_offset);
+}
+#endif
 
 }  // namespace
 
@@ -251,15 +297,39 @@ ResultCode TargetProcess::Create(
     ::TerminateProcess(process_info.process_handle(), 0);
     return SBOX_ERROR_INVALID_TARGET_BASE_ADDRESS;
   }
+#else
+  // Load the target's executable to find the addresses of its exports. When it
+  // is the same as the broker's, this returns the broker's image, which may no
+  // longer match the file, for example after an update replaced it.
+  exe_module_.reset(::LoadLibrary(exe_name_.get()));
+  if (!exe_module_) {
+    *win_error = ::GetLastError();
+    ::TerminateProcess(process_info.process_handle(), 0);
+    return SBOX_ERROR_CANNOT_FIND_VARIABLE_ADDRESS;
+  }
+
+  if (!IsSameImage(process_info.process_handle(), base_address_,
+                   exe_module_.get())) {
+    *win_error = ERROR_REVISION_MISMATCH;
+    ::TerminateProcess(process_info.process_handle(), 0);
+    return SBOX_ERROR_INVALID_TARGET_BASE_ADDRESS;
+  }
 #endif
 
   sandbox_process_info_.Set(process_info.Take());
   return SBOX_ALL_OK;
 }
 
+#if defined(SANDBOX_EXPORTS)
+HMODULE TargetProcess::ExeModule() const {
+  DCHECK(exe_module_);
+  return exe_module_.get();
+}
+#endif
+
 void* TargetProcess::GetChildAddress(const char* name, const void* address) {
 #if SANDBOX_EXPORTS
-  HMODULE module = ::LoadLibrary(exe_name_.get());
+  HMODULE module = ExeModule();
   if (!module) return nullptr;
 
   void* child_addr = reinterpret_cast<void*>(::GetProcAddress(module, name));
@@ -269,7 +339,6 @@ void* TargetProcess::GetChildAddress(const char* name, const void* address) {
 
   size_t offset =
       reinterpret_cast<char*>(child_addr) - reinterpret_cast<char*>(module);
-  ::FreeLibrary(module);
   return reinterpret_cast<char*>(MainModule()) + offset;
 #else
   return const_cast<void*>(address);
