@@ -412,11 +412,19 @@ class nsFrameLoader final : public nsStubMutationObserver,
   void ConfigRemoteProcess(const mozilla::dom::RemoteType& aRemoteType,
                            mozilla::dom::ContentParent* aContentParent);
 
+  // Whether the build ID of the installed binaries differs from the build ID
+  // of the running parent process, which happens when an update was applied
+  // while this instance kept running. Also true if the installed build ID can't
+  // be read, since the installed files may be in the middle of being replaced.
+  static bool InstalledBuildIDDiffers();
+
   // TODO: Convert this to MOZ_CAN_RUN_SCRIPT (bug 1415230)
+  // aNeedsRestart reports a build ID mismatch without a channel, when a content
+  // process couldn't launch after the installed build changed.
   MOZ_CAN_RUN_SCRIPT_BOUNDARY void MaybeNotifyCrashed(
       mozilla::dom::BrowsingContext* aBrowsingContext,
       mozilla::dom::ContentParentId aChildID,
-      mozilla::ipc::MessageChannel* aChannel);
+      mozilla::ipc::MessageChannel* aChannel, bool aNeedsRestart = false);
 
   void FireErrorEvent();
 
