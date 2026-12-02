@@ -2738,16 +2738,19 @@ void CanonicalBrowsingContext::PendingRemotenessChange::Cancel(nsresult aRv) {
   Clear();
 }
 
-void CanonicalBrowsingContext::PendingRemotenessChange::ProcessLaunchFailed() {
+void CanonicalBrowsingContext::PendingRemotenessChange::ProcessLaunchFailed(
+    nsresult aRv) {
   RefPtr<CanonicalBrowsingContext> target = mTarget;
-  Cancel(NS_ERROR_FAILURE);
+  Cancel(aRv);
 
   // Once an update has replaced the installed build, new content processes
   // can fail to launch. Let the frontend show about:restartrequired instead of
-  // leaving the load pending.
+  // leaving the load pending. Unless the launch reported the mismatch itself,
+  // check the installed build ID.
   if (!target || !target->IsTop() ||
       AppShutdown::IsInOrBeyond(ShutdownPhase::AppShutdownConfirmed) ||
-      !nsFrameLoader::InstalledBuildIDDiffers()) {
+      (aRv != NS_ERROR_BUILDID_MISMATCH &&
+       !nsFrameLoader::InstalledBuildIDDiffers())) {
     return;
   }
   NS_DispatchToMainThread(NS_NewRunnableFunction(
@@ -3001,7 +3004,7 @@ CanonicalBrowsingContext::ChangeRemoteness(
           /* aPreferUsed = */ preferUsed,
           /* aBrowserId */ BrowserId());
   if (!change->mContentParentKeepAlive) {
-    change->ProcessLaunchFailed();
+    change->ProcessLaunchFailed(NS_ERROR_FAILURE);
     return promise.forget();
   }
 
@@ -3015,7 +3018,7 @@ CanonicalBrowsingContext::ChangeRemoteness(
                 MOZ_CAN_RUN_SCRIPT_BOUNDARY_LAMBDA {
                   change->ProcessLaunched();
                 },
-            [change]() { change->ProcessLaunchFailed(); });
+            [change](nsresult aRv) { change->ProcessLaunchFailed(aRv); });
   } else {
     change->ProcessLaunched();
   }
