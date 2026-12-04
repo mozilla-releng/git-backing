@@ -2791,7 +2791,13 @@ bool nsFrameLoader::TryRemoteBrowser() {
   // Check if we should report a browser-crashed error because the browser
   // failed to start.
   if (XRE_IsParentProcess() && mOwnerContent && mOwnerContent->IsXULElement()) {
-    MaybeNotifyCrashed(nullptr, ContentParentId(), nullptr);
+    // We can be called during layout, and handling the crash can change the
+    // browser's remoteness, so notify later.
+    NS_DispatchToMainThread(NS_NewRunnableFunction(
+        "nsFrameLoader::TryRemoteBrowser",
+        [self = RefPtr{this}, browsingContext = mPendingBrowsingContext]() {
+          self->MaybeNotifyCrashed(browsingContext, ContentParentId(), nullptr);
+        }));
   }
 
   return false;

@@ -246,10 +246,13 @@ export var TabCrashHandler = {
    *        Whether or not a browser restart is required to recover.
    * @param launchFailed (bool)
    *        Whether the content process for the browser's load failed to
-   *        launch, while the browser's own content process keeps running.
+   *        launch. The browser's own content process, if it has one, keeps
+   *        running.
    */
   onSelectedBrowserCrash(browser, restartRequired, launchFailed = false) {
-    if (!browser.isRemoteBrowser) {
+    // The browser can be in the parent process when its process switch fails
+    // to launch, for example after an earlier launch failure.
+    if (!browser.isRemoteBrowser && !launchFailed) {
       console.error("Selected crashed browser is not remote.");
       return;
     }
