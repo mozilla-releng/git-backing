@@ -251,6 +251,15 @@ ResultCode TargetProcess::Create(
     ::TerminateProcess(process_info.process_handle(), 0);
     return SBOX_ERROR_INVALID_TARGET_BASE_ADDRESS;
   }
+#else
+  // When the target runs the broker's executable, the export lookups use the
+  // broker's image. The target only shares that image, and so its base
+  // address, if it runs the same file.
+  if (::GetModuleHandle(exe_name_.get()) == CURRENT_MODULE() &&
+      base_address_ != CURRENT_MODULE()) {
+    ::TerminateProcess(process_info.process_handle(), 0);
+    return SBOX_ERROR_INVALID_TARGET_BASE_ADDRESS;
+  }
 #endif
 
   sandbox_process_info_.Set(process_info.Take());

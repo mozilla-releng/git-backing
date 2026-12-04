@@ -179,7 +179,7 @@ diff --git a/sandbox/win/src/sandbox_types.h b/sandbox/win/src/sandbox_types.h
 diff --git a/sandbox/win/src/target_process.cc b/sandbox/win/src/target_process.cc
 --- a/sandbox/win/src/target_process.cc
 +++ b/sandbox/win/src/target_process.cc
-@@ -241,35 +241,61 @@ ResultCode TargetProcess::Create(
+@@ -241,35 +241,70 @@ ResultCode TargetProcess::Create(
    base_address_ = GetProcessBaseAddress(process_info.process_handle());
    DCHECK(base_address_);
    if (!base_address_) {
@@ -193,6 +193,15 @@ diff --git a/sandbox/win/src/target_process.cc b/sandbox/win/src/target_process.
      ::TerminateProcess(process_info.process_handle(), 0);
      return SBOX_ERROR_INVALID_TARGET_BASE_ADDRESS;
    }
++#else
++  // When the target runs the broker's executable, the export lookups use the
++  // broker's image. The target only shares that image, and so its base
++  // address, if it runs the same file.
++  if (::GetModuleHandle(exe_name_.get()) == CURRENT_MODULE() &&
++      base_address_ != CURRENT_MODULE()) {
++    ::TerminateProcess(process_info.process_handle(), 0);
++    return SBOX_ERROR_INVALID_TARGET_BASE_ADDRESS;
++  }
 +#endif
  
    sandbox_process_info_.Set(process_info.Take());
@@ -243,7 +252,7 @@ diff --git a/sandbox/win/src/target_process.cc b/sandbox/win/src/target_process.
    return SBOX_ALL_OK;
  }
  
-@@ -379,29 +404,30 @@ void TargetProcess::Terminate() {
+@@ -379,29 +414,30 @@ void TargetProcess::Terminate() {
    ::TerminateProcess(sandbox_process_info_.process_handle(), 0);
  }
  
