@@ -733,6 +733,9 @@ ResultCode PolicyBase::ApplyToTarget(std::unique_ptr<TargetProcess> target) {
   if (SBOX_ALL_OK != ret)
     return ret;
 
+#if defined(SANDBOX_EXPORTS)
+  target->ReleaseExeModule();
+#endif
   target_ = std::move(target);
   return SBOX_ALL_OK;
 }

@@ -464,7 +464,7 @@ InterceptionManager::PatchClientFunctions(DllInterceptionData* thunks,
 
 #if defined(SANDBOX_EXPORTS)
   interceptor_base = reinterpret_cast<char*>(child_->MainModule());
-  base::ScopedNativeLibrary local_interceptor(::LoadLibrary(child_->Name()));
+  HMODULE local_interceptor = child_->ExeModule();
 #endif  // defined(SANDBOX_EXPORTS)
 
   ServiceResolverThunk thunk(child_->Process(), /*relaxed=*/true);
@@ -483,7 +483,7 @@ InterceptionManager::PatchClientFunctions(DllInterceptionData* thunks,
     if (!interception.interceptor_address) {
       const char* address;
       NTSTATUS ret = thunk.ResolveInterceptor(
-          local_interceptor.get(), interception.interceptor.c_str(),
+          local_interceptor, interception.interceptor.c_str(),
           reinterpret_cast<const void**>(&address));
       if (!NT_SUCCESS(ret)) {
         ::SetLastError(GetLastErrorFromNtStatus(ret));
@@ -493,7 +493,7 @@ InterceptionManager::PatchClientFunctions(DllInterceptionData* thunks,
       // Translate the local address to an address on the child.
       interception.interceptor_address =
           interceptor_base +
-          (address - reinterpret_cast<char*>(local_interceptor.get()));
+          (address - reinterpret_cast<char*>(local_interceptor));
     }
 #endif  // defined(SANDBOX_EXPORTS)
     NTSTATUS ret = thunk.Setup(
