@@ -91,6 +91,28 @@ add_task(async function test_launch_failure_after_update_from_parent_page() {
 });
 
 /**
+ * Tests that a new tab whose content process fails to launch while its browser
+ * is created shows about:restartrequired when the installed build has changed.
+ */
+add_task(async function test_launch_failure_after_update_new_tab() {
+  let tab;
+  await withFailingLaunches(true, async () => {
+    tab = BrowserTestUtils.addTab(gBrowser, NEW_SITE_PAGE);
+    gBrowser.selectedTab = tab;
+    await BrowserTestUtils.waitForContentEvent(
+      tab.linkedBrowser,
+      "AboutRestartRequiredLoad",
+      false,
+      null,
+      true
+    );
+  });
+
+  Assert.ok(tab.hasAttribute("crashed"), "The tab is marked as crashed.");
+  BrowserTestUtils.removeTab(tab);
+});
+
+/**
  * Tests that a background tab whose navigation fails to launch its content
  * process shows about:restartrequired once it is selected.
  */
