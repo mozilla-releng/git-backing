@@ -486,7 +486,9 @@ class nsFrameLoader final : public nsStubMutationObserver,
 
   // Return true if remote browser created; nothing else to do
   bool TryRemoteBrowser();
-  bool TryRemoteBrowserInternal();
+  // aLaunchResult is set to a failure if a content process was needed but
+  // couldn't be launched.
+  bool TryRemoteBrowserInternal(nsresult* aLaunchResult);
 
   // Tell the remote browser that it's now "virtually visible"
   bool ShowRemoteFrame(nsSubDocumentFrame* aFrame);

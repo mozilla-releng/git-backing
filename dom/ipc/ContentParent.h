@@ -285,12 +285,13 @@ class ContentParent final : public PContentParent,
   /**
    * Get or create a content process for the given TabContext.  aFrameElement
    * should be the frame/iframe element with which this process will
-   * associated.
+   * associated. aLaunchResult is set to a failure if a content process was
+   * needed but couldn't be launched.
    */
   static already_AddRefed<RemoteBrowser> CreateBrowser(
       const TabContext& aContext, Element* aFrameElement,
       const RemoteType& aRemoteType, BrowsingContext* aBrowsingContext,
-      ContentParent* aOpenerContentParent);
+      ContentParent* aOpenerContentParent, nsresult* aLaunchResult);
 
   /**
    * Get all content parents.
