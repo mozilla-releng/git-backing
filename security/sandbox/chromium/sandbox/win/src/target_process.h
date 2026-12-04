@@ -23,6 +23,10 @@
 #include "base/win/windows_types.h"
 #include "sandbox/win/src/sandbox_types.h"
 
+#if defined(SANDBOX_EXPORTS)
+#include "base/scoped_native_library.h"
+#endif
+
 namespace sandbox {
 
 class Dispatcher;
@@ -76,6 +80,16 @@ class TargetProcess {
 
   // Returns the name of the executable.
   const wchar_t* Name() const { return exe_name_.get(); }
+
+#if defined(SANDBOX_EXPORTS)
+  // Returns the target executable loaded in this process, so that its exports
+  // can be translated to addresses in the target. Create() loads it and checks
+  // that it is the same image as the one the target runs.
+  HMODULE ExeModule() const;
+
+  // Unloads the module returned by ExeModule() once the target is set up.
+  void ReleaseExeModule() { exe_module_.reset(); }
+#endif
 
   // Returns the process id.
   DWORD ProcessId() const { return sandbox_process_info_.process_id(); }
@@ -132,6 +146,10 @@ class TargetProcess {
   RAW_PTR_EXCLUSION void* base_address_;
   // Full name of the target executable.
   std::unique_ptr<wchar_t, base::FreeDeleter> exe_name_;
+#if defined(SANDBOX_EXPORTS)
+  // The target executable loaded in this process, see ExeModule().
+  base::ScopedNativeLibrary exe_module_;
+#endif
 };
 
 }  // namespace sandbox

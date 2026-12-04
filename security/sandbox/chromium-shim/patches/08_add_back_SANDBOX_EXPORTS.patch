@@ -47,7 +47,7 @@ diff --git a/sandbox/win/src/interception.cc b/sandbox/win/src/interception.cc
 +
 +#if defined(SANDBOX_EXPORTS)
 +  interceptor_base = reinterpret_cast<char*>(child_->MainModule());
-+  base::ScopedNativeLibrary local_interceptor(::LoadLibrary(child_->Name()));
++  HMODULE local_interceptor = child_->ExeModule();
 +#endif  // defined(SANDBOX_EXPORTS)
 +
    ServiceResolverThunk thunk(child_->Process(), /*relaxed=*/true);
@@ -67,7 +67,7 @@ diff --git a/sandbox/win/src/interception.cc b/sandbox/win/src/interception.cc
 +    if (!interception.interceptor_address) {
 +      const char* address;
 +      NTSTATUS ret = thunk.ResolveInterceptor(
-+          local_interceptor.get(), interception.interceptor.c_str(),
++          local_interceptor, interception.interceptor.c_str(),
 +          reinterpret_cast<const void**>(&address));
 +      if (!NT_SUCCESS(ret)) {
 +        ::SetLastError(GetLastErrorFromNtStatus(ret));
@@ -77,7 +77,7 @@ diff --git a/sandbox/win/src/interception.cc b/sandbox/win/src/interception.cc
 +      // Translate the local address to an address on the child.
 +      interception.interceptor_address =
 +          interceptor_base +
-+          (address - reinterpret_cast<char*>(local_interceptor.get()));
++          (address - reinterpret_cast<char*>(local_interceptor));
 +    }
 +#endif  // defined(SANDBOX_EXPORTS)
      NTSTATUS ret = thunk.Setup(
@@ -151,6 +151,29 @@ diff --git a/sandbox/win/src/interception.h b/sandbox/win/src/interception.h
  }  // namespace sandbox
  
  #endif  // SANDBOX_WIN_SRC_INTERCEPTION_H_
+diff --git a/sandbox/win/src/sandbox_policy_base.cc b/sandbox/win/src/sandbox_policy_base.cc
+--- a/sandbox/win/src/sandbox_policy_base.cc
++++ b/sandbox/win/src/sandbox_policy_base.cc
+@@ -728,16 +728,19 @@ ResultCode PolicyBase::ApplyToTarget(std
+   static_assert(sizeof(g_shared_startup_mitigations) ==
+                 sizeof(startup_mitigations));
+   ret = target->TransferVariable(
+       "g_shared_startup_mitigations", &startup_mitigations,
+       &g_shared_startup_mitigations, sizeof(g_shared_startup_mitigations));
+   if (SBOX_ALL_OK != ret)
+     return ret;
+ 
++#if defined(SANDBOX_EXPORTS)
++  target->ReleaseExeModule();
++#endif
+   target_ = std::move(target);
+   return SBOX_ALL_OK;
+ }
+ 
+ EvalResult PolicyBase::EvalPolicy(IpcTag service,
+                                   CountedParameterSetBase* params) {
+   PolicyGlobal* policy = config()->policy();
+   if (policy) {
 diff --git a/sandbox/win/src/sandbox_types.h b/sandbox/win/src/sandbox_types.h
 --- a/sandbox/win/src/sandbox_types.h
 +++ b/sandbox/win/src/sandbox_types.h
@@ -179,7 +202,93 @@ diff --git a/sandbox/win/src/sandbox_types.h b/sandbox/win/src/sandbox_types.h
 diff --git a/sandbox/win/src/target_process.cc b/sandbox/win/src/target_process.cc
 --- a/sandbox/win/src/target_process.cc
 +++ b/sandbox/win/src/target_process.cc
-@@ -241,35 +241,61 @@ ResultCode TargetProcess::Create(
+@@ -9,16 +9,17 @@
+ 
+ #include "sandbox/win/src/target_process.h"
+ 
+ #include <windows.h>
+ 
+ #include <processenv.h>
+ #include <stddef.h>
+ #include <stdint.h>
++#include <string.h>
+ 
+ #include <limits>
+ #include <memory>
+ #include <string_view>
+ #include <utility>
+ #include <vector>
+ 
+ #include "base/containers/span.h"
+@@ -87,16 +88,67 @@ bool CheckImpersonationToken(HANDLE thre
+   std::optional<base::win::AccessToken> token =
+       base::win::AccessToken::FromThread(thread);
+   if (!token.has_value()) {
+     return false;
+   }
+   return !token->IsIdentification();
+ }
+ 
++#if defined(SANDBOX_EXPORTS)
++// Checks that the image at `child_base` in `process` is the same as
++// `local_module`, by comparing their file headers and section tables. The
++// loader doesn't change these when it relocates an image.
++// Returns SBOX_ERROR_INVALID_TARGET_BASE_ADDRESS if the images differ, or
++// SBOX_ERROR_CANNOT_FIND_VARIABLE_ADDRESS if the child's headers can't be read.
++ResultCode CheckSameImage(HANDLE process,
++                          void* child_base,
++                          HMODULE local_module,
++                          DWORD* win_error) {
++  const char* local_base = reinterpret_cast<const char*>(local_module);
++  const auto* local_dos_header =
++      reinterpret_cast<const IMAGE_DOS_HEADER*>(local_base);
++  const auto* local_nt_headers = reinterpret_cast<const IMAGE_NT_HEADERS*>(
++      local_base + local_dos_header->e_lfanew);
++  const char* local_file_header_start =
++      reinterpret_cast<const char*>(local_nt_headers);
++  const char* local_sections_start =
++      reinterpret_cast<const char*>(IMAGE_FIRST_SECTION(local_nt_headers));
++  const char* local_headers_end =
++      local_sections_start + local_nt_headers->FileHeader.NumberOfSections *
++                                 sizeof(IMAGE_SECTION_HEADER);
++
++  // A single read covers everything we compare, located using the local
++  // layout. If the child's layout differs, the comparison fails.
++  size_t headers_size = local_headers_end - local_base;
++  std::vector<char> child_headers(headers_size);
++  SIZE_T read = 0;
++  if (!::ReadProcessMemory(process, child_base, child_headers.data(),
++                           headers_size, &read) ||
++      read != headers_size) {
++    *win_error = ::GetLastError();
++    return SBOX_ERROR_CANNOT_FIND_VARIABLE_ADDRESS;
++  }
++
++  size_t file_header_offset = local_file_header_start - local_base;
++  size_t file_header_size = offsetof(IMAGE_NT_HEADERS, OptionalHeader);
++  size_t sections_offset = local_sections_start - local_base;
++  if (reinterpret_cast<const IMAGE_DOS_HEADER*>(child_headers.data())
++              ->e_lfanew != local_dos_header->e_lfanew ||
++      memcmp(child_headers.data() + file_header_offset,
++             local_file_header_start, file_header_size) ||
++      memcmp(child_headers.data() + sections_offset, local_sections_start,
++             headers_size - sections_offset)) {
++    return SBOX_ERROR_INVALID_TARGET_BASE_ADDRESS;
++  }
++
++  return SBOX_ALL_OK;
++}
++#endif
++
+ }  // namespace
+ 
+ // 'SAND'
+ SANDBOX_INTERCEPT DWORD g_sentinel_value_start = 0x53414E44;
+ SANDBOX_INTERCEPT HANDLE g_shared_section;
+ SANDBOX_INTERCEPT size_t g_shared_IPC_size;
+ // The following may be zero if not needed in the child.
+ SANDBOX_INTERCEPT size_t g_shared_policy_size;
+@@ -228,35 +280,87 @@ ResultCode TargetProcess::Create(
    base_address_ = GetProcessBaseAddress(process_info.process_handle());
    DCHECK(base_address_);
    if (!base_address_) {
@@ -193,15 +302,42 @@ diff --git a/sandbox/win/src/target_process.cc b/sandbox/win/src/target_process.
      ::TerminateProcess(process_info.process_handle(), 0);
      return SBOX_ERROR_INVALID_TARGET_BASE_ADDRESS;
    }
++#else
++  // Load the target's executable to find the addresses of its exports. When it
++  // is the same as the broker's, this returns the broker's image, which may no
++  // longer match the file, for example after an update replaced it.
++  exe_module_.reset(::LoadLibrary(exe_name_.get()));
++  if (!exe_module_) {
++    *win_error = ::GetLastError();
++    ::TerminateProcess(process_info.process_handle(), 0);
++    return SBOX_ERROR_CANNOT_LOADLIBRARY_EXECUTABLE;
++  }
++
++  ResultCode image_result =
++      CheckSameImage(process_info.process_handle(), base_address_,
++                     exe_module_.get(), win_error);
++  if (image_result != SBOX_ALL_OK) {
++    ::TerminateProcess(process_info.process_handle(), 0);
++    return image_result;
++  }
 +#endif
  
    sandbox_process_info_.Set(process_info.Take());
    return SBOX_ALL_OK;
  }
  
++#if defined(SANDBOX_EXPORTS)
++HMODULE TargetProcess::ExeModule() const {
++  // Create() loads and checks the module before any lookups, and
++  // ReleaseExeModule() is only called after them.
++  DCHECK(exe_module_);
++  return exe_module_.get();
++}
++#endif
++
 +void* TargetProcess::GetChildAddress(const char* name, const void* address) {
 +#if SANDBOX_EXPORTS
-+  HMODULE module = ::LoadLibrary(exe_name_.get());
++  HMODULE module = ExeModule();
 +  if (!module) return nullptr;
 +
 +  void* child_addr = reinterpret_cast<void*>(::GetProcAddress(module, name));
@@ -211,7 +347,6 @@ diff --git a/sandbox/win/src/target_process.cc b/sandbox/win/src/target_process.
 +
 +  size_t offset =
 +      reinterpret_cast<char*>(child_addr) - reinterpret_cast<char*>(module);
-+  ::FreeLibrary(module);
 +  return reinterpret_cast<char*>(MainModule()) + offset;
 +#else
 +  return const_cast<void*>(address);
@@ -243,7 +378,7 @@ diff --git a/sandbox/win/src/target_process.cc b/sandbox/win/src/target_process.
    return SBOX_ALL_OK;
  }
  
-@@ -379,29 +404,30 @@ void TargetProcess::Terminate() {
+@@ -393,29 +497,30 @@ void TargetProcess::Terminate() {
    ::TerminateProcess(sandbox_process_info_.process_handle(), 0);
  }
  
@@ -283,7 +418,55 @@ diff --git a/sandbox/win/src/target_process.cc b/sandbox/win/src/target_process.
 diff --git a/sandbox/win/src/target_process.h b/sandbox/win/src/target_process.h
 --- a/sandbox/win/src/target_process.h
 +++ b/sandbox/win/src/target_process.h
-@@ -88,16 +88,20 @@ class TargetProcess {
+@@ -17,16 +17,20 @@
+ #include "base/memory/raw_ptr.h"
+ #include "base/win/access_token.h"
+ #include "base/win/scoped_handle.h"
+ #include "base/win/scoped_process_information.h"
+ #include "base/win/sid.h"
+ #include "base/win/windows_types.h"
+ #include "sandbox/win/src/sandbox_types.h"
+ 
++#if defined(SANDBOX_EXPORTS)
++#include "base/scoped_native_library.h"
++#endif
++
+ namespace sandbox {
+ 
+ class Dispatcher;
+ class SharedMemIPCServer;
+ class ThreadPool;
+ class StartupInformationHelper;
+ 
+ // TargetProcess models a target instance (child process). Objects of this
+@@ -70,16 +74,26 @@ class TargetProcess {
+   // interceptions framework.
+   HMODULE MainModule() const {
+     return reinterpret_cast<HMODULE>(base_address_);
+   }
+ 
+   // Returns the name of the executable.
+   const wchar_t* Name() const { return exe_name_.get(); }
+ 
++#if defined(SANDBOX_EXPORTS)
++  // Returns the target executable loaded in this process, so that its exports
++  // can be translated to addresses in the target. Create() loads it and checks
++  // that it is the same image as the one the target runs.
++  HMODULE ExeModule() const;
++
++  // Unloads the module returned by ExeModule() once the target is set up.
++  void ReleaseExeModule() { exe_module_.reset(); }
++#endif
++
+   // Returns the process id.
+   DWORD ProcessId() const { return sandbox_process_info_.process_id(); }
+ 
+   // Returns the handle to the main thread.
+   HANDLE MainThread() const { return sandbox_process_info_.thread_handle(); }
+ 
+   // Transfers variable at `local_address` of `size` bytes from broker to
+   // `target_address` of target.
+@@ -90,16 +104,20 @@ class TargetProcess {
  
    // Creates a mock TargetProcess used for testing interceptions.
    static std::unique_ptr<TargetProcess> MakeTargetProcessForTesting(
@@ -303,4 +486,22 @@ diff --git a/sandbox/win/src/target_process.h b/sandbox/win/src/target_process.h
    // `to_keep`.
    static std::wstring FilterEnvironment(
        const wchar_t* env,
-       const base::span<const base::WStringPiece> to_keep);
+       const base::span<const std::wstring_view> to_keep);
+@@ -121,13 +139,17 @@ class TargetProcess {
+   // Base address of the main executable
+   //
+   // `base_address_` is not a raw_ptr<void>, because pointer to address in
+   // another process could be confused as a pointer to PartitionMalloc memory,
+   // causing ref-counting mismatch.  See also https://crbug.com/1173374.
+   RAW_PTR_EXCLUSION void* base_address_;
+   // Full name of the target executable.
+   std::unique_ptr<wchar_t, base::FreeDeleter> exe_name_;
++#if defined(SANDBOX_EXPORTS)
++  // The target executable loaded in this process, see ExeModule().
++  base::ScopedNativeLibrary exe_module_;
++#endif
+ };
+ 
+ }  // namespace sandbox
+ 
+ #endif  // SANDBOX_WIN_SRC_TARGET_PROCESS_H_
