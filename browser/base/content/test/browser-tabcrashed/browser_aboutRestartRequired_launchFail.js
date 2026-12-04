@@ -66,6 +66,31 @@ add_task(async function test_launch_failure_after_update_navigation() {
 });
 
 /**
+ * Tests that a navigation from a parent process page whose new content process
+ * fails to launch shows about:restartrequired when the installed build has
+ * changed.
+ */
+add_task(async function test_launch_failure_after_update_from_parent_page() {
+  await BrowserTestUtils.withNewTab("about:preferences", async browser => {
+    Assert.ok(!browser.isRemoteBrowser, "The browser starts non-remote.");
+    let restartRequiredLoaded = BrowserTestUtils.waitForContentEvent(
+      browser,
+      "AboutRestartRequiredLoad",
+      false,
+      null,
+      true
+    );
+    await withFailingLaunches(true, async () => {
+      BrowserTestUtils.startLoadingURIString(browser, NEW_SITE_PAGE);
+      await restartRequiredLoaded;
+    });
+
+    let tab = gBrowser.getTabForBrowser(browser);
+    Assert.ok(tab.hasAttribute("crashed"), "The tab is marked as crashed.");
+  });
+});
+
+/**
  * Tests that a background tab whose navigation fails to launch its content
  * process shows about:restartrequired once it is selected.
  */
