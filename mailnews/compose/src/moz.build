@@ -57,6 +57,7 @@ MOZ_SRC_FILES += [
     "DraftLoader.sys.mjs",
     "MessageDisplayTree.sys.mjs",
     "MessageParts.sys.mjs",
+    "MessageQuoter.sys.mjs",
 ]
 
 XPCOM_MANIFESTS += [

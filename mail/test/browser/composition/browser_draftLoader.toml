@@ -55,7 +55,8 @@ support-files = [
   "html/linkpreview.html",
 ]
 
-# Draft, template and forward inline tests, run again with the JS DraftLoader.
+# Draft, template, forward inline and reply tests, run again with the JS
+# DraftLoader and MessageQuoter.
 
 ["browser_attachmentCloudDraft.js"]
 
@@ -95,8 +96,30 @@ reason = "See bug 1413851."
 
 ["browser_malformedMultipartMixedForward.js"]
 
+["browser_quoteMessage.js"]
+
 ["browser_redirect.js"]
 
 ["browser_relatedMixedRootForward.js"]
+
+["browser_replyAddresses.js"]
+skip-if = [
+  "debug", # Bug 1601591
+]
+
+["browser_replyCatchAll.js"]
+
+["browser_replyFormatFlowed.js"]
+
+["browser_replyHTML.js"]
+
+["browser_replyMultipartCharset.js"]
+skip-if = [
+  "debug", # Bug 1606542
+]
+
+["browser_replySelection.js"]
+
+["browser_replySignature.js"]
 
 ["browser_sandwichedImageForward.js"]

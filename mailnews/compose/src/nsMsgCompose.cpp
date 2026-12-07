@@ -2720,13 +2720,22 @@ NS_IMETHODIMP nsMsgCompose::GetType(MSG_ComposeType* aType) {
   return NS_OK;
 }
 
+static already_AddRefed<nsIMsgQuote> CreateQuoter(nsresult* rv) {
+  nsCOMPtr<nsIMsgQuote> quote = do_CreateInstance(
+      Preferences::GetBool("mail.compose.draftloader.enabled", false)
+          ? "@mozilla.org/messengercompose/jsquoting;1"
+          : "@mozilla.org/messengercompose/quoting;1",
+      rv);
+  return quote.forget();
+}
+
 NS_IMETHODIMP
 nsMsgCompose::QuoteMessage(const nsACString& msgURI) {
   nsresult rv;
   mQuotingToFollow = false;
 
   // Create a mime parser (nsIStreamConverter)!
-  mQuote = do_CreateInstance("@mozilla.org/messengercompose/quoting;1", &rv);
+  mQuote = CreateQuoter(&rv);
   NS_ENSURE_SUCCESS(rv, rv);
 
   nsCOMPtr<nsIMsgDBHdr> msgHdr;
@@ -2752,7 +2761,7 @@ nsresult nsMsgCompose::QuoteOriginalMessage()  // New template
   mQuotingToFollow = false;
 
   // Create a mime parser (nsIStreamConverter)!
-  mQuote = do_CreateInstance("@mozilla.org/messengercompose/quoting;1", &rv);
+  mQuote = CreateQuoter(&rv);
   if (NS_FAILED(rv) || !mQuote) return NS_ERROR_FAILURE;
 
   bool bAutoQuote = true;

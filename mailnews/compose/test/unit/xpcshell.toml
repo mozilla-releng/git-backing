@@ -61,6 +61,8 @@ run-if = [
 
 ["test_messageHeaders.js"]
 
+["test_messageQuoter.js"]
+
 ["test_mimeEncoder.js"]
 
 ["test_nsIMsgCompFields.js"]

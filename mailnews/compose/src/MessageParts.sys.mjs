@@ -11,6 +11,7 @@ import { MailServices } from "resource:///modules/MailServices.sys.mjs";
 import { MailStringUtils } from "resource:///modules/MailStringUtils.sys.mjs";
 import { jsmime } from "resource:///modules/jsmime.sys.mjs";
 import { MimeParser } from "resource:///modules/mimeParser.sys.mjs";
+import { NetUtil } from "resource://gre/modules/NetUtil.sys.mjs";
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
@@ -583,6 +584,116 @@ async function decryptMessage(message) {
 }
 
 /**
+ * Read a message from a URL.
+ *
+ * @param {string} spec
+ * @returns {Promise<string>} The message, as a binary string.
+ */
+function fetchURL(spec) {
+  return new Promise((resolve, reject) => {
+    NetUtil.asyncFetch(
+      {
+        uri: spec,
+        loadUsingSystemPrincipal: true,
+        securityFlags:
+          Ci.nsILoadInfo.SEC_ALLOW_CROSS_ORIGIN_SEC_CONTEXT_IS_NULL,
+        contentPolicyType: Ci.nsIContentPolicy.TYPE_OTHER,
+      },
+      (stream, status) => {
+        if (!Components.isSuccessCode(status)) {
+          reject(new Components.Exception("Reading message failed", status));
+          return;
+        }
+        resolve(NetUtil.readInputStreamToString(stream, stream.available()));
+      }
+    );
+  });
+}
+
+/**
+ * Find an attached message by its libmime part number.
+ *
+ * @param {string} raw - The message, as a binary string.
+ * @param {string} partNum - The libmime part number, e.g. "1.2".
+ * @returns {?string} The attached message, as a binary string.
+ */
+function extractMessagePart(raw, partNum) {
+  /**
+   * @param {MessagePart} part
+   * @param {string} rest - The part number to find, relative to the message.
+   * @returns {?MessagePart} The attached message the part number is in.
+   */
+  const find = (part, rest) =>
+    part.partNum &&
+    (rest == part.partNum || rest.startsWith(part.partNum + ".")) &&
+    mediaType(part).startsWith("message/")
+      ? part
+      : part.children.reduce(
+          (found, child) => found ?? find(child, rest),
+          null
+        );
+
+  let rest = partNum.replace(/^1\.?/, "");
+  while (rest) {
+    const root = parseTree(raw);
+    const found = root && find(root, rest);
+    if (!found) {
+      return null;
+    }
+    raw = found.body;
+    rest = rest.slice(found.partNum.length + 1);
+  }
+  return raw;
+}
+
+/**
+ * @param {string} msgURI
+ * @returns {boolean} Whether the URI is the URI of a message in a folder,
+ *   rather than the URL of an attached message or a message file.
+ */
+function isFolderMessageURI(msgURI) {
+  return (
+    !msgURI.startsWith("file:") &&
+    !msgURI.startsWith("mailbox:") &&
+    !msgURI.includes("&realtype=message/rfc822")
+  );
+}
+
+/**
+ * Read a message, like nsMsgQuote does.
+ *
+ * @param {string} msgURI - The message URI, or for attached messages and
+ *   message files, the URL.
+ * @returns {Promise<string[]>} The message, in chunks.
+ */
+async function loadMessage(msgURI) {
+  // XXX nsMsgQuote always reads the message from a channel on its URL. Doing
+  // that for messages in folders too would make fetchMessage() unnecessary.
+  if (msgURI.startsWith("file:")) {
+    msgURI = `mailbox:${msgURI.slice(5)}?number=0`;
+  }
+  if (!isFolderMessageURI(msgURI)) {
+    const queryStart = msgURI.indexOf("?");
+    const base = queryStart == -1 ? msgURI : msgURI.slice(0, queryStart);
+    const params =
+      queryStart == -1 ? [] : msgURI.slice(queryStart + 1).split("&");
+    const partNum = params
+      .find(param => param.startsWith("part="))
+      ?.slice("part=".length);
+    const kept = params.filter(
+      param => param && !/^(part|filename|type|realtype|header)=/.test(param)
+    );
+    const url = kept.length ? `${base}?${kept.join("&")}` : base;
+    let raw = await fetchURL(url);
+    if (partNum) {
+      raw = extractMessagePart(raw, decodeURIComponent(partNum)) ?? "";
+    }
+    return raw ? [raw] : [];
+  }
+  return fetchMessage(msgURI);
+}
+
+/**
  * @typedef {object} ReadMessage
  * @property {string[]} stored - The message as stored, in chunks.
  * @property {string[]} raw - The message, decrypted if it is encrypted as a
@@ -595,15 +706,17 @@ async function decryptMessage(message) {
 /**
  * Read a message to turn it into a new one.
  *
- * @param {string} msgURI - The message URI.
+ * @param {string} msgURI - The message URI, or for attached messages and
+ *   message files, the URL.
  * @returns {Promise<ReadMessage>}
  */
 export async function readMessage(msgURI) {
-  const stored = await fetchMessage(msgURI);
+  const stored = await loadMessage(msgURI);
   const raw = await decryptMessage(stored);
   let partURL = dataURL;
-  // Part URLs of a decrypted message can't be loaded.
-  if (raw == stored) {
+  // Part URLs of a decrypted message, or of one which isn't in a folder,
+  // can't be loaded.
+  if (raw == stored && isFolderMessageURI(msgURI)) {
     const messageURL =
       MailServices.messageServiceFromURI(msgURI).getUrlForUri(msgURI);
     partURL = part => messagePartURL(messageURL, part);
