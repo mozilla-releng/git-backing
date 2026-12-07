@@ -115,6 +115,8 @@ requesttimeoutfactor = 12
 
 ["test_pop3Filters.js"]
 
+["test_pop3ForwardFailure.js"]
+
 ["test_pop3GSSAPIFail.js"]
 
 ["test_pop3GetNewMail.js"]

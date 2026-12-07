@@ -25,9 +25,16 @@ class nsIStreamListener;
 class nsIMsgSearchSession;
 class nsIMsgSearchTerm;
 class nsIURL;
+class nsIMsgFilter;
+class nsIMsgRuleAction;
+class nsIMsgDBHdr;
 
 namespace mozilla::intl {
 class Localization;
+}
+
+namespace mozilla::dom {
+class Promise;
 }
 
 #define FILE_IO_BUFFER_SIZE (16 * 1024)
@@ -169,6 +176,13 @@ bool IsMoveIntoTrash(nsIMsgFolder* source, nsIMsgFolder* destination);
 /// puts the folder into Trash, tell the user that the filters are disabled.
 nsresult AlertFilterDestinationChanged(nsIMsgFolder* source,
                                        nsIMsgFolder* destination);
+
+/// Write a failure of a filter action to the filter log if the promise of the
+/// action rejects. errorMessage is the Fluent ID describing the failure.
+void LogFilterActionRejection(mozilla::dom::Promise* promise,
+                              nsIMsgFilter* filter, nsIMsgRuleAction* action,
+                              nsIMsgDBHdr* msgHdr,
+                              const nsACString& errorMessage);
 
 nsresult NS_GetPersistentFile(const char* relPrefName, const char* absPrefName,
                               const char* dirServiceProp,  // Can be NULL

@@ -10,6 +10,11 @@
 
 #include "mozilla/Buffer.h"
 #include "mozilla/ClearOnShutdown.h"
+#include "mozilla/dom/BindingUtils.h"
+#include "mozilla/dom/DOMException.h"
+#include "mozilla/dom/DOMExceptionBinding.h"
+#include "mozilla/dom/Promise.h"
+#include "mozilla/dom/Promise-inl.h"  // IWYU pragma: keep
 #include "mozilla/Components.h"
 #include "mozilla/Encoding.h"
 #include "mozilla/ErrorNames.h"
@@ -41,6 +46,7 @@
 #include "nsIMimeConverter.h"
 #include "nsIMsgAccountManager.h"
 #include "nsIMsgDatabase.h"
+#include "nsIMsgFilter.h"
 #include "nsIMsgFolder.h"
 #include "nsIMsgHdr.h"
 #include "nsIMsgIncomingServer.h"
@@ -845,6 +851,31 @@ nsresult AlertFilterDestinationChanged(nsIMsgFolder* source,
   }
   return AlertFilterFolderMessage(source, "filter-folder-moved-to-trash"_ns,
                                   {});
+}
+
+void LogFilterActionRejection(dom::Promise* promise, nsIMsgFilter* filter,
+                              nsIMsgRuleAction* action, nsIMsgDBHdr* msgHdr,
+                              const nsACString& errorMessage) {
+  promise->AddCallbacksWithCycleCollectedArgs(
+      [](JSContext*, JS::Handle<JS::Value>, ErrorResult&,
+         nsCOMPtr<nsIMsgFilter>, nsCOMPtr<nsIMsgRuleAction>,
+         nsCOMPtr<nsIMsgDBHdr>) {},
+      [errorMessage = nsCString(errorMessage)](
+          JSContext*, JS::Handle<JS::Value> value, ErrorResult&,
+          nsCOMPtr<nsIMsgFilter> filter, nsCOMPtr<nsIMsgRuleAction> action,
+          nsCOMPtr<nsIMsgDBHdr> msgHdr) {
+        nsresult rv = dom::Promise::TryExtractNSResultFromRejectionValue(value);
+        if (rv == NS_ERROR_DOM_NOT_NUMBER_ERR) {
+          RefPtr<dom::Exception> exception;
+          if (value.isObject()) {
+            UNWRAP_OBJECT(Exception, value, exception);
+          }
+          rv = exception ? exception->GetResult() : NS_ERROR_FAILURE;
+        }
+        (void)filter->LogRuleHitFail(action, msgHdr, rv, errorMessage);
+      },
+      nsCOMPtr<nsIMsgFilter>(filter), nsCOMPtr<nsIMsgRuleAction>(action),
+      nsCOMPtr<nsIMsgDBHdr>(msgHdr));
 }
 
 /* NOTE: ~copied from uriloader/base/nsDocLoader.cpp */

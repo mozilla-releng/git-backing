@@ -185,7 +185,12 @@ class nsParseNewMailState : public nsParseMailMessageState,
   // msg quarantining and moving to other local folders, so we remember the
   // info we'll need to apply them with these vars.
   // these need to be arrays in case we have multiple reply/forward filters.
-  nsTArray<nsCString> m_forwardTo;
+  struct ForwardAction {
+    nsCString forwardTo;
+    nsCOMPtr<nsIMsgFilter> filter;
+    nsCOMPtr<nsIMsgRuleAction> action;
+  };
+  nsTArray<ForwardAction> m_forwards;
   nsTArray<nsCString> m_replyTemplateUri;
   nsCOMPtr<nsIMsgDBHdr> m_msgToForwardOrReply;
   nsCOMPtr<nsIMsgFilter> m_filter;

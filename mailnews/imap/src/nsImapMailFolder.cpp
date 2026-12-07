@@ -79,6 +79,7 @@
 #include "nsMsgLineBuffer.h"
 #include "mozilla/Components.h"
 #include "mozilla/Logging.h"
+#include "mozilla/dom/Promise.h"
 #include "mozilla/Preferences.h"
 #include "mozilla/ScopeExit.h"
 #include "mozilla/StaticPrefs_mail.h"
@@ -3607,9 +3608,15 @@ NS_IMETHODIMP nsImapMailFolder::ApplyFilterHit(nsIMsgFilter* filter,
           if (!forwardTo.IsEmpty()) {
             nsCOMPtr<nsIMsgComposeService> compService =
                 mozilla::components::Compose::Service();
+            RefPtr<mozilla::dom::Promise> promise;
             rv = compService->ForwardMessage(
                 NS_ConvertUTF8toUTF16(forwardTo), msgHdr, interactive, server,
-                nsIMsgComposeService::kForwardAsDefault);
+                nsIMsgComposeService::kForwardAsDefault,
+                getter_AddRefs(promise));
+            if (NS_SUCCEEDED(rv)) {
+              LogFilterActionRejection(promise, filter, filterAction, msgHdr,
+                                       "filter-failure-forwarding"_ns);
+            }
           }
         } break;
 

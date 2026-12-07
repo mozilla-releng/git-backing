@@ -42,6 +42,7 @@
 #include "mozilla/ScopeExit.h"
 #include "mozilla/StaticPrefs_mail.h"
 #include "mozilla/Utf8.h"
+#include "mozilla/dom/Promise.h"
 #include "mozilla/mailnews/MsgSubjectUtils.h"
 
 using namespace mozilla;
@@ -1606,7 +1607,8 @@ NS_IMETHODIMP nsParseNewMailState::ApplyFilterHit(nsIMsgFilter* filter,
         case nsMsgFilterAction::Forward: {
           nsCString forwardTo;
           filterAction->GetStrValue(forwardTo);
-          m_forwardTo.AppendElement(forwardTo);
+          m_forwards.AppendElement(
+              ForwardAction{forwardTo, filter, filterAction});
           m_msgToForwardOrReply = msgHdr;
           rv = NS_OK;
         } break;
@@ -1725,7 +1727,7 @@ nsresult nsParseNewMailState::ApplyForwardAndReplyFilter(bool interactive) {
   nsCOMPtr<nsIMsgIncomingServer> server;
 
   uint32_t i;
-  uint32_t count = m_forwardTo.Length();
+  uint32_t count = m_forwards.Length();
   nsMsgKey msgKey;
   if (count > 0 && m_msgToForwardOrReply) {
     m_msgToForwardOrReply->GetMessageKey(&msgKey);
@@ -1735,25 +1737,31 @@ nsresult nsParseNewMailState::ApplyForwardAndReplyFilter(bool interactive) {
              msgKeyToInt(msgKey), count));
   }
 
-  for (i = 0; i < count; i++) {
-    if (!m_forwardTo[i].IsEmpty()) {
+  for (const ForwardAction& forward : m_forwards) {
+    if (!forward.forwardTo.IsEmpty()) {
       nsAutoString forwardStr;
-      CopyASCIItoUTF16(m_forwardTo[i], forwardStr);
+      CopyASCIItoUTF16(forward.forwardTo, forwardStr);
       rv = m_rootFolder->GetServer(getter_AddRefs(server));
       NS_ENSURE_SUCCESS(rv, rv);
       {
         nsCOMPtr<nsIMsgComposeService> compService =
             mozilla::components::Compose::Service();
+        RefPtr<mozilla::dom::Promise> promise;
         rv = compService->ForwardMessage(
             forwardStr, m_msgToForwardOrReply, interactive, server,
-            nsIMsgComposeService::kForwardAsDefault);
-        if (NS_FAILED(rv))
+            nsIMsgComposeService::kForwardAsDefault, getter_AddRefs(promise));
+        if (NS_FAILED(rv)) {
           MOZ_LOG(FILTERLOGMODULE, LogLevel::Error,
                   ("(Local) Forwarding failed"));
+        } else {
+          LogFilterActionRejection(promise, forward.filter, forward.action,
+                                   m_msgToForwardOrReply,
+                                   "filter-failure-forwarding"_ns);
+        }
       }
     }
   }
-  m_forwardTo.Clear();
+  m_forwards.Clear();
 
   count = m_replyTemplateUri.Length();
   if (count > 0 && m_msgToForwardOrReply) {

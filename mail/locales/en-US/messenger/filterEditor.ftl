@@ -32,6 +32,7 @@ filter-failure-warning-prefix =
 
 filter-failure-sending-reply-error = Error sending reply
 filter-failure-sending-reply-aborted = Sending reply aborted
+filter-failure-forwarding = Error forwarding message
 filter-failure-move-failed = Move failed
 filter-failure-copy-failed = Copy failed
 filter-failure-action = Failed applying the filter action

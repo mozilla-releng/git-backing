@@ -37,6 +37,8 @@ run-if = [
 
 ["test_fccReply.js"]
 
+["test_forwardFilterFailure.js"]
+
 ["test_forwardInlineAllHeaders.js"]
 
 ["test_forwardInlineMalformedAttachment.js"]

@@ -15,7 +15,7 @@ interface nsIMsgDBHdr;
 
 webidl Selection;
 
-[scriptable, uuid(041782bf-e523-444b-a268-d90868fd2b50)]
+[scriptable, uuid(08581a3b-6a51-46c4-9933-7e5002486595)]
 interface nsIMsgComposeService : nsISupports {
 
   /**
@@ -119,10 +119,13 @@ interface nsIMsgComposeService : nsISupports {
    * @param aForwardType - How to forward the message one of 3 values:
    *                       kForwardAsDefault, kForwardInline, or
    *                       kForwardAsAttachment.
+   * @returns A promise which resolves once the message has been forwarded, or
+   *   once forwarding has started when libmime forwards it inline.
    */
-  void forwardMessage(in AString forwardTo, in nsIMsgDBHdr msgHdr,
-                      in boolean interactive, in nsIMsgIncomingServer server,
-                      in unsigned long aForwardType);
+  Promise forwardMessage(in AString forwardTo, in nsIMsgDBHdr msgHdr,
+                         in boolean interactive,
+                         in nsIMsgIncomingServer server,
+                         in unsigned long aForwardType);
 
   /**
    * Allow filters to automatically reply to a message. The reply message is

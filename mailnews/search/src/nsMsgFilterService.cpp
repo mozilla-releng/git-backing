@@ -40,6 +40,7 @@
 #include "nsIMsgOperationListener.h"
 #include "mozilla/Components.h"
 #include "mozilla/Logging.h"
+#include "mozilla/dom/Promise.h"
 #include "mozilla/intl/Localization.h"
 
 using namespace mozilla;
@@ -849,10 +850,14 @@ nsresult nsMsgFilterAfterTheFact::ApplyFilter() {
               mozilla::components::Compose::Service();
 
           for (auto msgHdr : m_searchHitHdrs) {
+            RefPtr<mozilla::dom::Promise> promise;
             rv = compService->ForwardMessage(
                 NS_ConvertASCIItoUTF16(forwardTo), msgHdr, m_interactive,
-                server, nsIMsgComposeService::kForwardAsDefault);
+                server, nsIMsgComposeService::kForwardAsDefault,
+                getter_AddRefs(promise));
             BREAK_ACTION_IF_FAILURE(rv, "Forward action failed");
+            LogFilterActionRejection(promise, curFilter, filterAction, msgHdr,
+                                     "filter-failure-forwarding"_ns);
           }
         } break;
         case nsMsgFilterAction::Reply: {

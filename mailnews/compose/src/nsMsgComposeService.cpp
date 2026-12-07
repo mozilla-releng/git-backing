@@ -29,6 +29,8 @@
 #include "nsIMsgMailNewsUrl.h"
 #include "nsIMsgDatabase.h"
 #include "nsIDocumentEncoder.h"
+#include "mozilla/dom/Promise.h"
+#include "mozilla/dom/Promise-inl.h"  // IWYU pragma: keep
 #include "mozilla/dom/Selection.h"
 #include "mozilla/intl/Segmenter.h"
 #include "mozilla/intl/LineBreaker.h"
@@ -43,6 +45,7 @@
 #include "nsICommandLine.h"
 #include "nsMsgUtils.h"
 #include "nsIPrincipal.h"
+#include "xpcpublic.h"
 
 using namespace mozilla;
 using namespace mozilla::dom;
@@ -872,15 +875,28 @@ NS_IMETHODIMP nsMsgComposeService::ReplyWithTemplate(
       aMsgHdr, nsIMsgFolder::nsMsgDispositionState_Replied);
 }
 
+static nsresult CreateResolvedPromise(Promise** promise) {
+  JSObject* scope = xpc::PrivilegedJunkScope();
+  NS_ENSURE_TRUE(scope, NS_ERROR_NOT_AVAILABLE);
+  ErrorResult result;
+  RefPtr<Promise> resolved =
+      Promise::CreateResolvedWithUndefined(xpc::NativeGlobal(scope), result);
+  if (result.Failed()) {
+    return result.StealNSResult();
+  }
+  resolved.forget(promise);
+  return NS_OK;
+}
+
 NS_IMETHODIMP
 nsMsgComposeService::ForwardMessage(const nsAString& forwardTo,
                                     nsIMsgDBHdr* aMsgHdr, bool interactive,
                                     nsIMsgIncomingServer* aServer,
-                                    uint32_t aForwardType) {
+                                    uint32_t aForwardType, Promise** promise) {
   NS_ENSURE_ARG_POINTER(aMsgHdr);
 
   if (!Preferences::GetBool("mail.filters.forward.enabled", true)) {
-    return NS_OK;
+    return CreateResolvedPromise(promise);
   }
 
   nsresult rv;
@@ -916,10 +932,13 @@ nsMsgComposeService::ForwardMessage(const nsAString& forwardTo,
     NS_ENSURE_SUCCESS(rv, rv);
   }
 
-  if (aForwardType == nsIMsgComposeService::kForwardInline)
-    return RunMessageThroughMimeDraft(
+  if (aForwardType == nsIMsgComposeService::kForwardInline) {
+    rv = RunMessageThroughMimeDraft(
         uriToOpen, nsMimeOutput::nsMimeMessageDraftOrTemplate, identity,
         uriToOpen, aMsgHdr, true, forwardTo, false, interactive, false);
+    NS_ENSURE_SUCCESS(rv, rv);
+    return CreateResolvedPromise(promise);
+  }
 
   // create the compose params object
   nsCOMPtr<nsIMsgComposeParams> pMsgComposeParams(
@@ -944,18 +963,35 @@ nsMsgComposeService::ForwardMessage(const nsAString& forwardTo,
   rv = pMsgCompose->Initialize(pMsgComposeParams, nullptr, nullptr);
   NS_ENSURE_SUCCESS(rv, rv);
 
-  RefPtr<Promise> promise;
+  RefPtr<Promise> sent;
   rv = pMsgCompose->SendMsg(nsIMsgSend::nsMsgDeliverNow, identity, nullptr,
-                            nullptr, getter_AddRefs(promise));
+                            nullptr, getter_AddRefs(sent));
   NS_ENSURE_SUCCESS(rv, rv);
+  NS_ENSURE_TRUE(sent, NS_ERROR_UNEXPECTED);
 
   // nsMsgCompose::ProcessReplyFlags usually takes care of marking messages
   // as forwarded. ProcessReplyFlags is normally called from
   // nsMsgComposeSendListener::OnStopSending but for this case the msgCompose
   // object is not set so ProcessReplyFlags won't get called.
-  // Therefore, let's just mark it here instead.
-  return folder->AddMessageDispositionState(
-      aMsgHdr, nsIMsgFolder::nsMsgDispositionState_Forwarded);
+  // Therefore, let's just mark it here once it has been sent instead.
+  Result<RefPtr<Promise>, nsresult> forwarded =
+      sent->ThenWithCycleCollectedArgs(
+          [](JSContext*, JS::Handle<JS::Value>, ErrorResult& result,
+             nsCOMPtr<nsIMsgFolder> folder,
+             nsCOMPtr<nsIMsgDBHdr> msgHdr) -> already_AddRefed<Promise> {
+            nsresult rv = folder->AddMessageDispositionState(
+                msgHdr, nsIMsgFolder::nsMsgDispositionState_Forwarded);
+            if (NS_FAILED(rv)) {
+              result.Throw(rv);
+            }
+            return nullptr;
+          },
+          folder, nsCOMPtr<nsIMsgDBHdr>(aMsgHdr));
+  if (forwarded.isErr()) {
+    return forwarded.unwrapErr();
+  }
+  forwarded.unwrap().forget(promise);
+  return NS_OK;
 }
 
 NS_IMETHODIMP
