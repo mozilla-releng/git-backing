@@ -37,7 +37,9 @@
 #include "nsIDocumentViewer.h"
 #include "nsIMsgMdnGenerator.h"
 #include "plbase64.h"
+#include "nsIMsgAccount.h"
 #include "nsIMsgAccountManager.h"
+#include "nsIMsgIdentity.h"
 #include "nsIMsgAttachment.h"
 #include "nsIMsgProgress.h"
 #include "nsMsgFolderFlags.h"
@@ -857,6 +859,39 @@ nsMsgCompose::GetQuotingToFollow(bool* quotingToFollow) {
   return NS_OK;
 }
 
+/* static */
+bool nsMsgCompose::DetermineComposeHTML(nsIMsgIdentity* identity,
+                                        MSG_ComposeFormat format) {
+  if (format == nsIMsgCompFormat::HTML) {
+    return true;
+  }
+  if (format == nsIMsgCompFormat::PlainText) {
+    return false;
+  }
+
+  nsCOMPtr<nsIMsgIdentity> defaultIdentity;
+  if (!identity) {
+    nsCOMPtr<nsIMsgAccountManager> accountManager =
+        mozilla::components::AccountManager::Service();
+    nsCOMPtr<nsIMsgAccount> defaultAccount;
+    accountManager->GetDefaultAccount(getter_AddRefs(defaultAccount));
+    if (defaultAccount) {
+      defaultAccount->GetDefaultIdentity(getter_AddRefs(defaultIdentity));
+    }
+    identity = defaultIdentity;
+  }
+  if (!identity) {
+    // default identity not found.  Use the mail.html_compose pref to
+    // determine message compose type (HTML or PlainText).
+    return Preferences::GetBool("mail.html_compose");
+  }
+
+  bool composeHTML = true;
+  identity->GetComposeHtml(&composeHTML);
+  return format == nsIMsgCompFormat::OppositeOfDefault ? !composeHTML
+                                                       : composeHTML;
+}
+
 NS_IMETHODIMP
 nsMsgCompose::Initialize(nsIMsgComposeParams* aParams,
                          mozIDOMWindowProxy* aWindow, nsIDocShell* aDocShell) {
@@ -882,10 +917,7 @@ nsMsgCompose::Initialize(nsIMsgComposeParams* aParams,
   nsCOMPtr<nsIMsgCompFields> composeFields;
   aParams->GetComposeFields(getter_AddRefs(composeFields));
 
-  nsCOMPtr<nsIMsgComposeService> composeService =
-      mozilla::components::Compose::Service();
-  rv = composeService->DetermineComposeHTML(m_identity, format, &m_composeHTML);
-  NS_ENSURE_SUCCESS(rv, rv);
+  m_composeHTML = DetermineComposeHTML(m_identity, format);
 
 #ifndef MOZ_SUITE
   if (m_composeHTML) {
@@ -1005,6 +1037,8 @@ nsMsgCompose::Initialize(nsIMsgComposeParams* aParams,
   if (aDocShell) {
     mDocShell = aDocShell;
     // register the compose object with the compose service
+    nsCOMPtr<nsIMsgComposeService> composeService =
+        mozilla::components::Compose::Service();
     rv = composeService->RegisterComposeDocShell(aDocShell, this);
     NS_ENSURE_SUCCESS(rv, rv);
   }

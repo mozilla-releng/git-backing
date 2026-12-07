@@ -3,6 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 #include "nsMsgComposeService.h"
+#include "nsMsgCompose.h"
 
 #include "nsIMsgMessageService.h"
 #include "nsIMsgSend.h"
@@ -116,40 +117,6 @@ nsMsgComposeService::OpenComposeWindowWithParams(const char* chrome,
                           msgParamsWrapper, getter_AddRefs(newWindow));
 
   return rv;
-}
-
-NS_IMETHODIMP
-nsMsgComposeService::DetermineComposeHTML(nsIMsgIdentity* aIdentity,
-                                          MSG_ComposeFormat aFormat,
-                                          bool* aComposeHTML) {
-  NS_ENSURE_ARG_POINTER(aComposeHTML);
-
-  *aComposeHTML = true;
-  switch (aFormat) {
-    case nsIMsgCompFormat::HTML:
-      *aComposeHTML = true;
-      break;
-    case nsIMsgCompFormat::PlainText:
-      *aComposeHTML = false;
-      break;
-
-    default:
-      nsCOMPtr<nsIMsgIdentity> identity = aIdentity;
-      if (!identity) GetDefaultIdentity(getter_AddRefs(identity));
-
-      if (identity) {
-        identity->GetComposeHtml(aComposeHTML);
-        if (aFormat == nsIMsgCompFormat::OppositeOfDefault)
-          *aComposeHTML = !*aComposeHTML;
-      } else {
-        // default identity not found.  Use the mail.html_compose pref to
-        // determine message compose type (HTML or PlainText).
-        *aComposeHTML = Preferences::GetBool("mail.html_compose");
-      }
-      break;
-  }
-
-  return NS_OK;
 }
 
 nsresult nsMsgComposeService::GetTo3PaneWindow() {
@@ -522,8 +489,8 @@ NS_IMETHODIMP nsMsgComposeService::GetParamsForMailto(
     if (requestedComposeFormat == nsIMsgCompFormat::Default) {
       requestedComposeFormat = aFormat;
     }
-    bool composeHTMLFormat;
-    DetermineComposeHTML(aIdentity, requestedComposeFormat, &composeHTMLFormat);
+    bool composeHTMLFormat =
+        nsMsgCompose::DetermineComposeHTML(aIdentity, requestedComposeFormat);
 
     // If there was an 'html-body' param, finding it will have set HTML
     // format, so we try to use it first. If it's empty, but we are composing

@@ -41,6 +41,14 @@ class nsMsgCompose : public nsIMsgCompose, public nsSupportsWeakReference {
   /* nsIMsgSendListener interface */
   NS_DECL_NSIMSGSENDLISTENER
 
+  /**
+   * Whether to compose in HTML in the given format. The Default and
+   * OppositeOfDefault formats follow the identity, or the default identity if
+   * none is given.
+   */
+  static bool DetermineComposeHTML(nsIMsgIdentity* identity,
+                                   MSG_ComposeFormat format);
+
  protected:
   virtual ~nsMsgCompose();
 

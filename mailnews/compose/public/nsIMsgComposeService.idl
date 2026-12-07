@@ -85,8 +85,6 @@ interface nsIMsgComposeService : nsISupports {
                             [optional] in mozIDOMWindowProxy aWindow,
                             [optional] in nsIDocShell aDocShell);
 
-  [noscript] boolean determineComposeHTML(in nsIMsgIdentity aIdentity, in MSG_ComposeFormat aFormat);
-
   /**
    * Given a 'mailto' URL and optional further arguments, parse the attributes
    * and turn them into an nsIMsgComposeParams object.
