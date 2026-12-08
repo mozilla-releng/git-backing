@@ -8,6 +8,8 @@ import mozilla.components.lib.state.Middleware
 import mozilla.components.lib.state.Store
 import mozilla.telemetry.glean.private.NoExtras
 import org.mozilla.fenix.GleanMetrics.TabsTray
+import org.mozilla.fenix.components.metrics.MetricsUtils
+import org.mozilla.fenix.tabgroups.TabGroupTelemetry
 
 /**
  * A [Middleware] that records telemetry for [TabGroupsStripAction]s dispatched to the [TabGroupsStripStore].
@@ -16,6 +18,8 @@ import org.mozilla.fenix.GleanMetrics.TabsTray
  */
 class TabGroupsStripTelemetryMiddleware(private val isHomepageAsNewTabEnabled: () -> Boolean) :
     Middleware<TabGroupsStripState, TabGroupsStripAction> {
+    private val tabGroupTelemetry = TabGroupTelemetry(tabGroupAccessPoint = MetricsUtils.TabGroupAccessPoint.TAB_STRIP)
+
     override fun invoke(
         store: Store<TabGroupsStripState, TabGroupsStripAction>,
         next: (TabGroupsStripAction) -> Unit,
@@ -31,7 +35,7 @@ class TabGroupsStripTelemetryMiddleware(private val isHomepageAsNewTabEnabled: (
             is TabGroupsStripAction.AddTabClicked ->
                 if (isHomepageAsNewTabEnabled()) {
                     TabsTray.tabGroupStripNewTab.record(NoExtras())
-                    TabsTray.tabAddedToGroup.record(TabsTray.TabAddedToGroupExtra(tabCount = 1))
+                    tabGroupTelemetry.recordTabAddedToGroup(1)
                 }
             is TabGroupsStripAction.TabClicked ->
                 if (action.tabId != visibleState.focusedTabId) {

@@ -261,6 +261,9 @@ object MetricsUtils {
     enum class TabGroupAccessPoint {
         TABS_TRAY,
         BROWSER_MENU,
+        CONTEXTUAL_MENU,
+        TAB_STRIP,
+        HOME_FRAGMENT,
     }
 }
 

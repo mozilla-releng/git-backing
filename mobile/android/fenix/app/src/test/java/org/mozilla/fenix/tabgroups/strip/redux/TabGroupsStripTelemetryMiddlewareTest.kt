@@ -28,6 +28,8 @@ class TabGroupsStripTelemetryMiddlewareTest {
 
         val events = TabsTray.tabAddedToGroup.testGetValue()!!
         assertEquals(1, events.size)
+        assertEquals("1", events.single().extra?.get("tab_count"))
+        assertEquals("TAB_STRIP", events.single().extra?.get("access_point"))
     }
 
     @Test
