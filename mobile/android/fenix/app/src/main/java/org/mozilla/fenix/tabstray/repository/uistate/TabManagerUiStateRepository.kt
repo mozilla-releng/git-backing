@@ -48,6 +48,9 @@ interface TabManagerUiStateRepository {
     /** Increments the number of times a user has seen the three dot menu highlight for Tab Groups. */
     suspend fun incrementTabGroupToolbarMenuHighlightImpressionCount(): Boolean
 
+    /** Increments the number of times a user has seen the more menu highlight for Tab Groups. */
+    suspend fun incrementTabGroupMoreMenuHighlightImpressionCount(): Boolean
+
     /** Records that the Tab Groups menu item was used. */
     suspend fun recordTabGroupMenuItemUsed(): Boolean
 }
@@ -92,6 +95,7 @@ internal constructor(
                     hasViewedTabGroupsPage = preferences[hasViewedTabGroupsPageKey] ?: false,
                     skipUngroupConfirmation = preferences[skipUngroupConfirmationKey] ?: false,
                     tabGroupMenuImpressionCount = preferences[tabGroupMenuItemImpressionCountKey] ?: 0,
+                    tabGroupMoreMenuImpressionCount = preferences[tabGroupMoreMenuItemImpressionCountKey] ?: 0,
                     tabGroupToolbarMenuHighlightImpressionCount =
                         preferences[tabGroupToolbarHighlightMenuOpenCountKey] ?: 0,
                     hasUserEverUsedTabGroupMenuItem = preferences[hasUserEverUsedTabGroupMenuItemKey] ?: false,
@@ -107,10 +111,8 @@ internal constructor(
         preferences[hasUserDismissedTabGroupOnboardingKey] = true
     }
 
-    override suspend fun incrementTabGroupOnboardingImpressionCount(): Boolean = updateDataStore { preferences ->
-        val currentImpressionCount = preferences[tabGroupOnboardingImpressionCountKey] ?: 0
-        preferences[tabGroupOnboardingImpressionCountKey] = currentImpressionCount + 1
-    }
+    override suspend fun incrementTabGroupOnboardingImpressionCount(): Boolean =
+        incrementCount(tabGroupOnboardingImpressionCountKey)
 
     override suspend fun recordUserHadTabGroup(): Boolean = updateDataStore { preferences ->
         preferences[hasUserEverHadOneTabGroupKey] = true
@@ -124,20 +126,18 @@ internal constructor(
         preferences[skipUngroupConfirmationKey] = true
     }
 
-    override suspend fun incrementTabGroupMenuImpressionCount(): Boolean = updateDataStore { preferences ->
-        val currentImpressionCount = preferences[tabGroupMenuItemImpressionCountKey] ?: 0
-        preferences[tabGroupMenuItemImpressionCountKey] = currentImpressionCount + 1
-    }
+    override suspend fun incrementTabGroupMenuImpressionCount(): Boolean =
+        incrementCount(tabGroupMenuItemImpressionCountKey)
+
+    override suspend fun incrementTabGroupMoreMenuHighlightImpressionCount(): Boolean =
+        incrementCount(tabGroupMoreMenuItemImpressionCountKey)
 
     override suspend fun recordTabGroupMenuItemUsed(): Boolean = updateDataStore { preferences ->
         preferences[hasUserEverUsedTabGroupMenuItemKey] = true
     }
 
     override suspend fun incrementTabGroupToolbarMenuHighlightImpressionCount(): Boolean =
-        updateDataStore { preferences ->
-            val currentImpressionCount = preferences[tabGroupToolbarHighlightMenuOpenCountKey] ?: 0
-            preferences[tabGroupToolbarHighlightMenuOpenCountKey] = currentImpressionCount + 1
-        }
+        incrementCount(tabGroupToolbarHighlightMenuOpenCountKey)
 
     @VisibleForTesting
     internal suspend fun initializeDataStore(initialUiState: PersistedUIState) {
@@ -148,10 +148,15 @@ internal constructor(
             preferences[hasViewedTabGroupsPageKey] = initialUiState.hasViewedTabGroupsPage
             preferences[skipUngroupConfirmationKey] = initialUiState.skipUngroupConfirmation
             preferences[tabGroupMenuItemImpressionCountKey] = initialUiState.tabGroupMenuImpressionCount
+            preferences[tabGroupMoreMenuItemImpressionCountKey] = initialUiState.tabGroupMoreMenuImpressionCount
             preferences[tabGroupToolbarHighlightMenuOpenCountKey] =
                 initialUiState.tabGroupToolbarMenuHighlightImpressionCount
             preferences[hasUserEverUsedTabGroupMenuItemKey] = initialUiState.hasUserEverUsedTabGroupMenuItem
         }
+    }
+
+    private suspend fun incrementCount(key: Preferences.Key<Int>): Boolean = updateDataStore { preferences ->
+        preferences[key] = (preferences[key] ?: 0) + 1
     }
 
     private suspend fun updateDataStore(transform: suspend (MutablePreferences) -> Unit): Boolean {

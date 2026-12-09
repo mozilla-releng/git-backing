@@ -6,6 +6,7 @@ package org.mozilla.fenix.tabgroups
 
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
@@ -117,68 +118,85 @@ class TabGroupMenuItemProviderTest {
     }
 
     @Test
-    fun `GIVEN the menu item should not be highlighted WHEN building the menu item THEN it is not highlighted`() =
+    fun `GIVEN the NEW badge should not be shown WHEN building the menu item THEN don't show it`() = runTest {
+        listOf(null, "group").forEach { tabGroupId ->
+            val provider =
+                provider(
+                    snapshotWithSelectedTab(tabGroupId = tabGroupId),
+                    discoveryConfiguration = newBadge(show = false),
+                )
+
+            val item = provider.itemsFlow.value.single() as StandardMenuItem
+            assertFalse(item.showNewIndicator, "Expected no NEW badge when tabGroupId=$tabGroupId")
+        }
+    }
+
+    @Test
+    fun `GIVEN the NEW badge should be shown WHEN building the menu item THEN show only the badge without highlighting the icon`() =
         runTest {
             listOf(null, "group").forEach { tabGroupId ->
                 val provider =
                     provider(
                         snapshotWithSelectedTab(tabGroupId = tabGroupId),
-                        discoveryConfiguration = highlighted(false),
+                        discoveryConfiguration = newBadge(show = true),
                     )
 
                 val item = provider.itemsFlow.value.single() as StandardMenuItem
-                assertFalse(item.icon?.isHighlighted == true, "Expected no highlight when tabGroupId=$tabGroupId")
-                assertFalse(item.showNewIndicator, "Expected no new indicator when tabGroupId=$tabGroupId")
+                assertTrue(item.showNewIndicator, "Expected a NEW badge when tabGroupId=$tabGroupId")
+                assertNotEquals(
+                    true,
+                    item.icon?.isHighlighted,
+                    "Expected no icon highlight when tabGroupId=$tabGroupId",
+                )
             }
         }
 
     @Test
-    fun `GIVEN the menu item should be highlighted WHEN building the add item THEN it is highlighted`() = runTest {
+    fun `GIVEN the NEW badge should be shown WHEN building the add item THEN show it`() = runTest {
         val provider =
             provider(
                 snapshotWithSelectedTab(tabGroupId = null),
-                discoveryConfiguration = highlighted(true),
+                discoveryConfiguration = newBadge(show = true),
             )
 
-        assertEquals(expectedAddItem(isHighlighted = true), provider.itemsFlow.value.single())
+        assertEquals(expectedAddItem(showNewBadge = true), provider.itemsFlow.value.single())
     }
 
     @Test
-    fun `GIVEN the menu item should be highlighted WHEN building the move item THEN it is highlighted`() = runTest {
+    fun `GIVEN the NEW badge should be shown WHEN building the move item THEN show it`() = runTest {
         val provider =
             provider(
                 snapshotWithSelectedTab(tabGroupId = "group"),
-                discoveryConfiguration = highlighted(true),
+                discoveryConfiguration = newBadge(show = true),
             )
 
-        assertEquals(expectedMoveItem(isHighlighted = true), provider.itemsFlow.value.single())
+        assertEquals(expectedMoveItem(showNewBadge = true), provider.itemsFlow.value.single())
     }
 
     @Test
-    fun `GIVEN the menu item is highlighted WHEN it should stop being highlighted while the menu is open THEN keep the highlight`() =
+    fun `GIVEN the NEW badge is shown WHEN it should stop being shown while the menu is open THEN keep showing it`() =
         runTest {
-            val configuration = highlighted(true)
+            val configuration = newBadge(show = true)
             val coordinator = FakeTabDataCoordinator(snapshotWithSelectedTab(tabGroupId = null))
             val provider = provider(coordinator, discoveryConfiguration = configuration)
 
-            configuration.shouldHighlightMenuItem = false
+            configuration.showNewMenuItemBadge = false
             coordinator.tabsSnapshot.value = snapshotWithSelectedTab(tabGroupId = "group")
             runCurrent()
 
-            assertEquals(expectedMoveItem(isHighlighted = true), provider.itemsFlow.value.single())
+            assertEquals(expectedMoveItem(showNewBadge = true), provider.itemsFlow.value.single())
         }
 
     @Test
-    fun `GIVEN the menu item is highlighted WHEN the selected tab is added to a group THEN keep the highlight`() =
-        runTest {
-            val coordinator = FakeTabDataCoordinator(snapshotWithSelectedTab(tabGroupId = null))
-            val provider = provider(coordinator, discoveryConfiguration = highlighted(true))
+    fun `GIVEN the NEW badge is shown WHEN the selected tab is added to a group THEN keep showing it`() = runTest {
+        val coordinator = FakeTabDataCoordinator(snapshotWithSelectedTab(tabGroupId = null))
+        val provider = provider(coordinator, discoveryConfiguration = newBadge(show = true))
 
-            coordinator.tabsSnapshot.value = snapshotWithSelectedTab(tabGroupId = "group")
-            runCurrent()
+        coordinator.tabsSnapshot.value = snapshotWithSelectedTab(tabGroupId = "group")
+        runCurrent()
 
-            assertEquals(expectedMoveItem(isHighlighted = true), provider.itemsFlow.value.single())
-        }
+        assertEquals(expectedMoveItem(showNewBadge = true), provider.itemsFlow.value.single())
+    }
 
     @Test
     fun `GIVEN tab groups are disabled in the menu WHEN building the menu item THEN don't show it`() = runTest {
@@ -197,13 +215,13 @@ class TabGroupMenuItemProviderTest {
     }
 
     @Test
-    fun `GIVEN the customize menu screen WHEN building the menu item THEN show add to group without events or highlight`() =
+    fun `GIVEN the customize menu screen WHEN building the menu item THEN show add to group without events or NEW badge`() =
         runTest {
             val provider =
                 provider(
                     snapshotWithSelectedTab(tabGroupId = "group"),
                     target = MenuTarget.CustomizeMenu,
-                    discoveryConfiguration = highlighted(true),
+                    discoveryConfiguration = newBadge(show = true),
                 )
 
             val item = provider.itemsFlow.value.single()
@@ -324,8 +342,7 @@ class TabGroupMenuItemProviderTest {
             scope = backgroundScope,
         )
 
-    private fun highlighted(isHighlighted: Boolean) =
-        FakeTabGroupsFeatureDiscoveryConfiguration(shouldHighlightMenuItem = isHighlighted)
+    private fun newBadge(show: Boolean) = FakeTabGroupsFeatureDiscoveryConfiguration(showNewMenuItemBadge = show)
 
     private fun snapshotWithSelectedTab(
         tabGroupId: String?,
@@ -343,29 +360,29 @@ class TabGroupMenuItemProviderTest {
                 )
         )
 
-    private fun expectedAddItem(isHighlighted: Boolean = false) =
+    private fun expectedAddItem(showNewBadge: Boolean = false) =
         expectedItem(
             title = R.string.browser_menu_add_to_tab_group,
             entryPoint = TabGroupFlowEntryPoint.AddTabToGroup(tabId = TAB_ID),
-            isHighlighted = isHighlighted,
+            showNewBadge = showNewBadge,
         )
 
-    private fun expectedMoveItem(isHighlighted: Boolean = false) =
+    private fun expectedMoveItem(showNewBadge: Boolean = false) =
         expectedItem(
             title = R.string.browser_menu_move_to_tab_group,
             entryPoint = TabGroupFlowEntryPoint.MoveTabToGroup(tabId = TAB_ID),
-            isHighlighted = isHighlighted,
+            showNewBadge = showNewBadge,
         )
 
     private fun expectedItem(
         title: Int,
         entryPoint: TabGroupFlowEntryPoint,
-        isHighlighted: Boolean,
+        showNewBadge: Boolean,
     ) =
         StandardMenuItem(
             title = MenuItemTitle(Text.Resource(title)),
-            icon = MenuItemIconRes(iconsR.drawable.mozac_ic_tab_group_24, isHighlighted = isHighlighted),
-            showNewIndicator = isHighlighted,
+            icon = MenuItemIconRes(iconsR.drawable.mozac_ic_tab_group_24),
+            showNewIndicator = showNewBadge,
             onClickEvent = MenuAction.Navigate.OpenTabGroupFlow(entryPoint),
             onShownEvent = MenuAction.OnTabGroupMenuItemExposed,
         )

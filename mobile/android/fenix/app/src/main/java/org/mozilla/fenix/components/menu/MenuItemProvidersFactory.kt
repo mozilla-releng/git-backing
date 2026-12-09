@@ -196,6 +196,7 @@ class MenuItemProvidersFactory(
                     browserStore = browserStore,
                     target = target,
                     summarizationSettings = summarizeFeatureSettings,
+                    tabGroupsDiscovery = tabGroupFeatureConfiguration,
                     scope = menuViewScope,
                 )
 

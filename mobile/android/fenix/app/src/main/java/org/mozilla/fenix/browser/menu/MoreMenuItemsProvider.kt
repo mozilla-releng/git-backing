@@ -25,6 +25,8 @@ import org.mozilla.fenix.components.menu.store.MenuAction
 import org.mozilla.fenix.summarization.isSummarizePageMenuItem
 import org.mozilla.fenix.summarization.onboarding.SummarizationFeatureDiscoveryConfiguration
 import org.mozilla.fenix.summarization.onboarding.SummarizeDiscoveryEvent
+import org.mozilla.fenix.tabgroups.TabGroupsFeatureDiscoveryConfiguration
+import org.mozilla.fenix.tabgroups.isTabGroupMenuItem
 
 /**
  * [ExpandableMenuItemProvider] for the menu item expanding to show more general menu items related to the current
@@ -34,16 +36,23 @@ import org.mozilla.fenix.summarization.onboarding.SummarizeDiscoveryEvent
  * @param target [MenuTarget] for which this menu item would be shown for.
  * @param summarizationSettings [SummarizationFeatureDiscoveryConfiguration] for checking the summarization feature
  *   status.
+ * @param tabGroupsDiscovery [TabGroupsFeatureDiscoveryConfiguration] for highlighting this item while it draws
+ *   attention to the tab groups item.
  * @param scope [CoroutineScope] used to keep the item up to date for as long as it can be shown.
  */
 class MoreMenuItemsProvider(
     private val browserStore: BrowserStore,
     private val target: MenuTarget,
     private val summarizationSettings: SummarizationFeatureDiscoveryConfiguration,
+    private val tabGroupsDiscovery: TabGroupsFeatureDiscoveryConfiguration,
     scope: CoroutineScope,
 ) : ExpandableMenuItemProvider {
     // What this currently expands to, as last configured by the menu.
     private var lastSubMenuItems: List<StandardMenuItem> = emptyList()
+
+    // Read once so the highlight stays stable while the menu is open, even after the exposure it records.
+    private val shouldHighlightForTabGroups = tabGroupsDiscovery.shouldHighlightMoreMenuItem
+    private var wasTabGroupsExposureRecorded = false
 
     override val itemsFlow: StateFlow<List<ExpandableMenuItem>> =
         browserStore.stateFlow
@@ -84,14 +93,24 @@ class MoreMenuItemsProvider(
         // "Summarize page" has different rules for highlighting itself vs the "More" header.
         val shouldHighlightForSummarize =
             item.icon?.isHighlighted == true && subMenuItems.any { it.isSummarizePageMenuItem() }
-        // Highlight "More" when a child other than Summarize is highlighted.
+        // The tab groups item has its own NEW badge, while "More" has its own rules for highlighting itself.
+        val isHighlightedForTabGroups = shouldHighlightForTabGroups && subMenuItems.any { it.isTabGroupMenuItem() }
+        if (isHighlightedForTabGroups && !wasTabGroupsExposureRecorded) {
+            wasTabGroupsExposureRecorded = true
+            tabGroupsDiscovery.recordMoreMenuItemExposure()
+        }
+        // Highlight "More" when a child other than Summarize or tab groups is highlighted.
         val shouldHighlightForOtherItems = subMenuItems.any {
-            !it.isSummarizePageMenuItem() && it.icon?.isHighlighted == true
+            !it.isSummarizePageMenuItem() && !it.isTabGroupMenuItem() && it.icon?.isHighlighted == true
         }
 
         return item.copy(
             subMenuItems = subMenuItems,
-            icon = icon(isHighlighted = shouldHighlightForSummarize || shouldHighlightForOtherItems),
+            icon =
+                icon(
+                    isHighlighted =
+                        shouldHighlightForSummarize || isHighlightedForTabGroups || shouldHighlightForOtherItems
+                ),
         )
     }
 
