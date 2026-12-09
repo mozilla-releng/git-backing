@@ -161,7 +161,7 @@ class TabGroupMenuItemProviderTest {
             val coordinator = FakeTabDataCoordinator(snapshotWithSelectedTab(tabGroupId = null))
             val provider = provider(coordinator, discoveryConfiguration = configuration)
 
-            configuration.shouldHighlightMenuItem = false
+            configuration.showNewMenuItemBadge = false
             coordinator.tabsSnapshot.value = snapshotWithSelectedTab(tabGroupId = "group")
             runCurrent()
 
@@ -325,7 +325,7 @@ class TabGroupMenuItemProviderTest {
         )
 
     private fun highlighted(isHighlighted: Boolean) =
-        FakeTabGroupsFeatureDiscoveryConfiguration(shouldHighlightMenuItem = isHighlighted)
+        FakeTabGroupsFeatureDiscoveryConfiguration(showNewMenuItemBadge = isHighlighted)
 
     private fun snapshotWithSelectedTab(
         tabGroupId: String?,
@@ -364,7 +364,7 @@ class TabGroupMenuItemProviderTest {
     ) =
         StandardMenuItem(
             title = MenuItemTitle(Text.Resource(title)),
-            icon = MenuItemIconRes(iconsR.drawable.mozac_ic_tab_group_24, isHighlighted = isHighlighted),
+            icon = MenuItemIconRes(iconsR.drawable.mozac_ic_tab_group_24),
             showNewIndicator = isHighlighted,
             onClickEvent = MenuAction.Navigate.OpenTabGroupFlow(entryPoint),
             onShownEvent = MenuAction.OnTabGroupMenuItemExposed,

@@ -65,4 +65,11 @@ class FakeTabManagerUiStateRepository(initialPersistedUIState: PersistedUIState?
         uiStateFlow.emit(currentSnapshot.copy(tabGroupToolbarMenuHighlightImpressionCount = impressionCount + 1))
         return true
     }
+
+    override suspend fun incrementTabGroupMoreMenuHighlightImpressionCount(): Boolean {
+        val currentSnapshot = uiStateFlow.value ?: PersistedUIState()
+        val impressionCount = currentSnapshot.tabGroupMoreMenuImpressionCount
+        uiStateFlow.emit(currentSnapshot.copy(tabGroupMoreMenuImpressionCount = impressionCount + 1))
+        return true
+    }
 }

@@ -29,6 +29,8 @@ import org.mozilla.fenix.components.menu.fake.reachableEvents
 import org.mozilla.fenix.components.menu.store.MenuAction
 import org.mozilla.fenix.summarization.onboarding.SummarizationFeatureDiscoveryConfiguration
 import org.mozilla.fenix.summarization.onboarding.SummarizeDiscoveryEvent
+import org.mozilla.fenix.tabgroups.fake.FakeTabGroupsFeatureDiscoveryConfiguration
+import org.mozilla.fenix.tabgroups.flow.TabGroupFlowEntryPoint
 
 class MoreMenuItemsProviderTest {
     @Test
@@ -158,6 +160,60 @@ class MoreMenuItemsProviderTest {
         assertFalse(provider.handles(MenuAction.Navigate.Summarizer))
     }
 
+    @Test
+    fun `GIVEN tab groups as a child WHEN More should be highlighted for them THEN highlight More`() = runTest {
+        val tabGroups = FakeTabGroupsFeatureDiscoveryConfiguration(shouldHighlightMoreMenuItem = true)
+
+        assertEquals(
+            true,
+            provider(highlight = false, tabGroups = tabGroups).resolve(listOf(tabGroupItem)).icon?.isHighlighted,
+        )
+    }
+
+    @Test
+    fun `GIVEN tab groups as a child WHEN More should not be highlighted for them THEN don't highlight More`() =
+        runTest {
+            val tabGroups = FakeTabGroupsFeatureDiscoveryConfiguration(shouldHighlightMoreMenuItem = false)
+
+            assertNotEquals(
+                true,
+                provider(highlight = false, tabGroups = tabGroups).resolve(listOf(tabGroupItem)).icon?.isHighlighted,
+            )
+        }
+
+    @Test
+    fun `GIVEN tab groups is not a child WHEN More should be highlighted for them THEN don't highlight More`() =
+        runTest {
+            val tabGroups = FakeTabGroupsFeatureDiscoveryConfiguration(shouldHighlightMoreMenuItem = true)
+
+            assertNotEquals(
+                true,
+                provider(highlight = false, tabGroups = tabGroups).resolve(listOf(translateItem)).icon?.isHighlighted,
+            )
+        }
+
+    @Test
+    fun `GIVEN tab groups as a child WHEN expanding More THEN record the more menu exposure`() = runTest {
+        val tabGroups = FakeTabGroupsFeatureDiscoveryConfiguration(shouldHighlightMoreMenuItem = true)
+        val provider = provider(tabGroups = tabGroups)
+        provider.resolve(listOf(translateItem, tabGroupItem))
+
+        provider.onEvent(MenuAction.OnMoreMenuClicked, FakeMenuHost())
+
+        assertEquals(1, tabGroups.moreMenuItemExposureCount)
+    }
+
+    @Test
+    fun `GIVEN tab groups is not a child WHEN expanding More THEN don't record the more menu exposure`() = runTest {
+        val tabGroups = FakeTabGroupsFeatureDiscoveryConfiguration(shouldHighlightMoreMenuItem = true)
+        val provider = provider(tabGroups = tabGroups)
+        provider.resolve(listOf(translateItem))
+
+        provider.onEvent(MenuAction.OnMoreMenuClicked, FakeMenuHost())
+
+        assertEquals(0, tabGroups.moreMenuItemExposureCount)
+    }
+
     private fun discoverySettings(highlight: Boolean): SummarizationFeatureDiscoveryConfiguration =
         mockk(relaxed = true) { every { shouldHighlightOverflowMenuItem } returns highlight }
 
@@ -166,6 +222,7 @@ class MoreMenuItemsProviderTest {
         isPrivate: Boolean = false,
         hasTab: Boolean = true,
         settings: SummarizationFeatureDiscoveryConfiguration = discoverySettings(highlight),
+        tabGroups: FakeTabGroupsFeatureDiscoveryConfiguration = FakeTabGroupsFeatureDiscoveryConfiguration(),
         target: MenuTarget = MenuTarget.BrowserTab,
     ): MoreMenuItemsProvider {
         val tab = createTab(url = "https://mozilla.org", private = isPrivate)
@@ -174,6 +231,7 @@ class MoreMenuItemsProviderTest {
             browserStore,
             target,
             settings,
+            tabGroups,
             backgroundScope,
         )
     }
@@ -183,6 +241,11 @@ class MoreMenuItemsProviderTest {
             StandardMenuItem(
                 title = MenuItemTitle(Text.String("Translate")),
                 onClickEvent = MenuAction.Navigate.Translate,
+            )
+        val tabGroupItem =
+            StandardMenuItem(
+                title = MenuItemTitle(Text.String("Add to group")),
+                onClickEvent = MenuAction.Navigate.OpenTabGroupFlow(TabGroupFlowEntryPoint.AddTabToGroup("tab")),
             )
         val summarizeItem =
             StandardMenuItem(

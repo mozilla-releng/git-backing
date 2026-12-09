@@ -20,6 +20,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
 import org.mozilla.fenix.tabgroups.FenixTabGroupsFeatureDiscoveryConfiguration.Companion.TAB_GROUP_MENU_IMPRESSION_LIMIT
+import org.mozilla.fenix.tabgroups.FenixTabGroupsFeatureDiscoveryConfiguration.Companion.TAB_GROUP_MORE_MENU_HIGHLIGHT_IMPRESSION_LIMIT
 import org.mozilla.fenix.tabgroups.FenixTabGroupsFeatureDiscoveryConfiguration.Companion.TAB_GROUP_TOOLBAR_HIGHLIGHT_IMPRESSION_LIMIT
 import org.mozilla.fenix.tabstray.fakes.FakeTabManagerUiStateRepository
 import org.mozilla.fenix.tabstray.repository.uistate.data.PersistedUIState
@@ -173,26 +174,24 @@ class FenixTabGroupsFeatureDiscoveryConfigurationTest {
     }
 
     @Test
-    fun `GIVEN the item has not been shown or used WHEN checking the menu item highlight THEN highlight it`() =
-        runTest {
-            val configuration = configuration(PersistedUIState())
+    fun `GIVEN the item has not been shown or used WHEN checking the new badge THEN show it`() = runTest {
+        val configuration = configuration(PersistedUIState())
 
-            assertTrue(configuration.shouldHighlightMenuItem)
-        }
+        assertTrue(configuration.showNewMenuItemBadge)
+    }
 
     @Test
-    fun `GIVEN the item should not be discovered anymore WHEN checking the menu item highlight THEN don't highlight it`() =
-        runTest {
-            listOf(
-                    configuration(uiState = null),
-                    configuration(PersistedUIState(), showTabGroupsInMenu = false),
-                    configuration(PersistedUIState(tabGroupMenuImpressionCount = TAB_GROUP_MENU_IMPRESSION_LIMIT)),
-                    configuration(PersistedUIState(hasUserEverUsedTabGroupMenuItem = true)),
-                )
-                .forEach { configuration ->
-                    assertFalse(configuration.shouldHighlightMenuItem)
-                }
-        }
+    fun `GIVEN the item should not be discovered anymore WHEN checking the new badge THEN don't show it`() = runTest {
+        listOf(
+                configuration(uiState = null),
+                configuration(PersistedUIState(), showTabGroupsInMenu = false),
+                configuration(PersistedUIState(tabGroupMenuImpressionCount = TAB_GROUP_MENU_IMPRESSION_LIMIT)),
+                configuration(PersistedUIState(hasUserEverUsedTabGroupMenuItem = true)),
+            )
+            .forEach { configuration ->
+                assertFalse(configuration.showNewMenuItemBadge)
+            }
+    }
 
     @Test
     fun `GIVEN the menu was opened while the toolbar was highlighted WHEN observing the highlights THEN only highlight the menu item`() =
@@ -205,7 +204,7 @@ class FenixTabGroupsFeatureDiscoveryConfigurationTest {
                 )
 
             assertFalse(configuration.toolbarMenuButtonHighlight.first())
-            assertTrue(configuration.shouldHighlightMenuItem)
+            assertTrue(configuration.showNewMenuItemBadge)
         }
 
     @Test
@@ -220,7 +219,7 @@ class FenixTabGroupsFeatureDiscoveryConfigurationTest {
 
             assertEquals(1, repository.uiState.value?.tabGroupToolbarMenuHighlightImpressionCount)
             assertFalse(configuration.toolbarMenuButtonHighlight.first())
-            assertTrue(configuration.shouldHighlightMenuItem)
+            assertTrue(configuration.showNewMenuItemBadge)
         }
 
     @Test
@@ -251,6 +250,70 @@ class FenixTabGroupsFeatureDiscoveryConfigurationTest {
         runCurrent()
 
         assertEquals(0, repository.uiState.value?.tabGroupToolbarMenuHighlightImpressionCount)
+    }
+
+    @Test
+    fun `GIVEN the user has not discovered tab groups WHEN checking the more menu highlight THEN highlight it`() =
+        runTest {
+            assertTrue(configuration(PersistedUIState()).shouldHighlightMoreMenuItem)
+        }
+
+    @Test
+    fun `GIVEN the more menu should not be highlighted anymore WHEN checking the highlight THEN don't highlight it`() =
+        runTest {
+            listOf(
+                    configuration(uiState = null),
+                    configuration(PersistedUIState(), showTabGroupsInMenu = false),
+                    configuration(
+                        PersistedUIState(
+                            tabGroupMoreMenuImpressionCount = TAB_GROUP_MORE_MENU_HIGHLIGHT_IMPRESSION_LIMIT
+                        )
+                    ),
+                    configuration(PersistedUIState(hasUserEverUsedTabGroupMenuItem = true)),
+                    configuration(PersistedUIState(hasUserEverHadOneTabGroup = true)),
+                )
+                .forEach { configuration ->
+                    assertFalse(configuration.shouldHighlightMoreMenuItem)
+                }
+        }
+
+    @Test
+    fun `GIVEN the menu item reached its impression limit WHEN checking the more menu highlight THEN keep highlighting it`() =
+        runTest {
+            val configuration =
+                configuration(PersistedUIState(tabGroupMenuImpressionCount = TAB_GROUP_MENU_IMPRESSION_LIMIT))
+
+            assertTrue(configuration.shouldHighlightMoreMenuItem)
+        }
+
+    @Test
+    fun `GIVEN the more menu is highlighted WHEN recording an exposure THEN count it and stop highlighting`() =
+        runTest {
+            val repository = FakeTabManagerUiStateRepository(PersistedUIState())
+            val configuration = configuration(repository)
+
+            configuration.recordMoreMenuItemExposure()
+            runCurrent()
+
+            assertEquals(1, repository.uiState.value?.tabGroupMoreMenuImpressionCount)
+            assertEquals(0, repository.uiState.value?.tabGroupMenuImpressionCount)
+            assertFalse(configuration.shouldHighlightMoreMenuItem)
+        }
+
+    @Test
+    fun `GIVEN the more menu is not highlighted WHEN recording an exposure THEN don't count it`() = runTest {
+        val repository = FakeTabManagerUiStateRepository(PersistedUIState(hasUserEverHadOneTabGroup = true))
+        val configuration = configuration(repository)
+
+        configuration.recordMoreMenuItemExposure()
+        runCurrent()
+
+        assertEquals(0, repository.uiState.value?.tabGroupMoreMenuImpressionCount)
+    }
+
+    @Test
+    fun `GIVEN the user has had a tab group WHEN checking the new badge THEN don't show it`() = runTest {
+        assertFalse(configuration(PersistedUIState(hasUserEverHadOneTabGroup = true)).showNewMenuItemBadge)
     }
 
     private fun TestScope.configuration(

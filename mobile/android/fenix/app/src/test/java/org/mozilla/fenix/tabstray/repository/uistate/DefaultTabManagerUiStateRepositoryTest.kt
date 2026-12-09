@@ -191,6 +191,25 @@ class DefaultTabManagerUiStateRepositoryTest {
             assertEquals(2, repository.uiState.first()!!.tabGroupToolbarMenuHighlightImpressionCount)
         }
 
+    @Test
+    fun `GIVEN the more menu was highlighted before WHEN the repository has initialized THEN the first emission contains this state`() =
+        runTest {
+            val expectedInitialState = PersistedUIState(tabGroupMoreMenuImpressionCount = 1)
+            val repository = createRepository(initialPersistedUIState = expectedInitialState)
+
+            assertEquals(expectedInitialState, repository.uiState.first())
+        }
+
+    @Test
+    fun `WHEN the menu is opened while the more item is highlighted THEN increment the more menu impression counter`() =
+        runTest {
+            val repository = createRepository()
+            repository.incrementTabGroupMoreMenuHighlightImpressionCount()
+            repository.incrementTabGroupMoreMenuHighlightImpressionCount()
+
+            assertEquals(2, repository.uiState.first()!!.tabGroupMoreMenuImpressionCount)
+        }
+
     private suspend fun TestScope.createRepository(
         initialPersistedUIState: PersistedUIState =
             PersistedUIState(

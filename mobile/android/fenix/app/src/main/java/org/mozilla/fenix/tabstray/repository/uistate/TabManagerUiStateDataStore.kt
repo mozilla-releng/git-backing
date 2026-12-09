@@ -23,6 +23,9 @@ internal val tabGroupOnboardingImpressionCountKey = intPreferencesKey("tabGroupO
 /** Datastore key for reading/writing the tab group menu impression count. */
 internal val tabGroupMenuItemImpressionCountKey = intPreferencesKey("tabGroupMenuItemImpressionCountKey")
 
+/** Datastore key for reading/writing the tab group "More" menu highlight impression count. */
+internal val tabGroupMoreMenuItemImpressionCountKey = intPreferencesKey("tabGroupMoreMenuItemImpressionCountKey")
+
 /** Datastore key for reading/writing the tab group toolbar (three dot) menu highlight impression count. */
 internal val tabGroupToolbarHighlightMenuOpenCountKey = intPreferencesKey("tabGroupToolbarHighlightMenuOpenCountKey")
 

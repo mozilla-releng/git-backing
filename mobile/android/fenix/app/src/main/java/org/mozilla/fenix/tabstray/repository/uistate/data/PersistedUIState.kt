@@ -13,6 +13,8 @@ package org.mozilla.fenix.tabstray.repository.uistate.data
  * @property hasViewedTabGroupsPage Whether the user has viewed the Tab Groups page.
  * @property skipUngroupConfirmation Whether the ungroup confirmation dialog should be skipped.
  * @property tabGroupMenuImpressionCount How many times the user has been shown the tab groups menu item.
+ * @property tabGroupMoreMenuImpressionCount How many times the user has opened the menu while the "More" item was
+ *   highlighted for Tab Groups.
  * @property tabGroupToolbarMenuHighlightImpressionCount How many times the user has opened the menu while the toolbar
  *   menu button was highlighted for Tab Groups.
  * @property hasUserEverUsedTabGroupMenuItem Whether the user has ever used the tab groups menu item.
@@ -24,6 +26,7 @@ data class PersistedUIState(
     val hasViewedTabGroupsPage: Boolean = false,
     val skipUngroupConfirmation: Boolean = false,
     val tabGroupMenuImpressionCount: Int = 0,
+    val tabGroupMoreMenuImpressionCount: Int = 0,
     val tabGroupToolbarMenuHighlightImpressionCount: Int = 0,
     val hasUserEverUsedTabGroupMenuItem: Boolean = false,
 )

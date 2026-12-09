@@ -48,6 +48,9 @@ interface TabManagerUiStateRepository {
     /** Increments the number of times a user has seen the three dot menu highlight for Tab Groups. */
     suspend fun incrementTabGroupToolbarMenuHighlightImpressionCount(): Boolean
 
+    /** Increments the number of times a user has seen the more menu highlight for Tab Groups. */
+    suspend fun incrementTabGroupMoreMenuHighlightImpressionCount(): Boolean
+
     /** Records that the Tab Groups menu item was used. */
     suspend fun recordTabGroupMenuItemUsed(): Boolean
 }
@@ -92,6 +95,7 @@ internal constructor(
                     hasViewedTabGroupsPage = preferences[hasViewedTabGroupsPageKey] ?: false,
                     skipUngroupConfirmation = preferences[skipUngroupConfirmationKey] ?: false,
                     tabGroupMenuImpressionCount = preferences[tabGroupMenuItemImpressionCountKey] ?: 0,
+                    tabGroupMoreMenuImpressionCount = preferences[tabGroupMoreMenuItemImpressionCountKey] ?: 0,
                     tabGroupToolbarMenuHighlightImpressionCount =
                         preferences[tabGroupToolbarHighlightMenuOpenCountKey] ?: 0,
                     hasUserEverUsedTabGroupMenuItem = preferences[hasUserEverUsedTabGroupMenuItemKey] ?: false,
@@ -129,6 +133,11 @@ internal constructor(
         preferences[tabGroupMenuItemImpressionCountKey] = currentImpressionCount + 1
     }
 
+    override suspend fun incrementTabGroupMoreMenuHighlightImpressionCount(): Boolean = updateDataStore { preferences ->
+        val currentImpressionCount = preferences[tabGroupMoreMenuItemImpressionCountKey] ?: 0
+        preferences[tabGroupMoreMenuItemImpressionCountKey] = currentImpressionCount + 1
+    }
+
     override suspend fun recordTabGroupMenuItemUsed(): Boolean = updateDataStore { preferences ->
         preferences[hasUserEverUsedTabGroupMenuItemKey] = true
     }
@@ -148,6 +157,7 @@ internal constructor(
             preferences[hasViewedTabGroupsPageKey] = initialUiState.hasViewedTabGroupsPage
             preferences[skipUngroupConfirmationKey] = initialUiState.skipUngroupConfirmation
             preferences[tabGroupMenuItemImpressionCountKey] = initialUiState.tabGroupMenuImpressionCount
+            preferences[tabGroupMoreMenuItemImpressionCountKey] = initialUiState.tabGroupMoreMenuImpressionCount
             preferences[tabGroupToolbarHighlightMenuOpenCountKey] =
                 initialUiState.tabGroupToolbarMenuHighlightImpressionCount
             preferences[hasUserEverUsedTabGroupMenuItemKey] = initialUiState.hasUserEverUsedTabGroupMenuItem
