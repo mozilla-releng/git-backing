@@ -10,13 +10,17 @@ import org.mozilla.fenix.tabgroups.TabGroupsFeatureDiscoveryConfiguration
 /** [TabGroupsFeatureDiscoveryConfiguration] with settable values that counts the discovery events recorded. */
 class FakeTabGroupsFeatureDiscoveryConfiguration(
     override var showMenuItem: Boolean = true,
-    override var shouldHighlightMenuItem: Boolean = false,
+    override var showNewMenuItemBadge: Boolean = false,
+    override var shouldHighlightMoreMenuItem: Boolean = false,
     override val toolbarMenuButtonHighlight: MutableStateFlow<Boolean> = MutableStateFlow(false),
 ) : TabGroupsFeatureDiscoveryConfiguration {
     var menuItemExposureCount = 0
         private set
 
     var menuItemUsedCount = 0
+        private set
+
+    var moreMenuItemExposureCount = 0
         private set
 
     var toolbarOpenedCount = 0
@@ -28,6 +32,10 @@ class FakeTabGroupsFeatureDiscoveryConfiguration(
 
     override fun recordMenuItemUsed() {
         menuItemUsedCount++
+    }
+
+    override fun recordMoreMenuItemExposure() {
+        moreMenuItemExposureCount++
     }
 
     override fun recordToolbarOpened() {

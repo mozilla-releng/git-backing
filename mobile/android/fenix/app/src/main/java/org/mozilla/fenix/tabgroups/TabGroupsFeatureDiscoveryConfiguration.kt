@@ -14,8 +14,11 @@ interface TabGroupsFeatureDiscoveryConfiguration {
     /** Emits whether the toolbar menu button should be highlighted to draw attention to the tab groups item. */
     val toolbarMenuButtonHighlight: Flow<Boolean>
 
-    /** Whether the TabGroup menu item should be highlighted. */
-    val shouldHighlightMenuItem: Boolean
+    /** Whether the TabGroup menu item should show its NEW badge. */
+    val showNewMenuItemBadge: Boolean
+
+    /** Whether the "More" menu item should be highlighted to draw attention to the tab groups item inside it. */
+    val shouldHighlightMoreMenuItem: Boolean
 
     /** Records that the user used the tab groups menu item. */
     fun recordMenuItemUsed()
@@ -28,4 +31,9 @@ interface TabGroupsFeatureDiscoveryConfiguration {
      * highlight is dismissed.
      */
     fun recordToolbarOpened()
+
+    /**
+     * Records that the more menu item was shown to the user while the more menu button was highlighted for Tab Groups.
+     */
+    fun recordMoreMenuItemExposure()
 }

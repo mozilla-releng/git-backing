@@ -29,6 +29,7 @@ class FenixTabGroupsFeatureDiscoveryConfiguration(
 ) : TabGroupsFeatureDiscoveryConfiguration {
     companion object {
         @VisibleForTesting internal const val TAB_GROUP_MENU_IMPRESSION_LIMIT = 3
+        @VisibleForTesting internal const val TAB_GROUP_MORE_MENU_HIGHLIGHT_IMPRESSION_LIMIT = 1
         @VisibleForTesting internal const val TAB_GROUP_TOOLBAR_HIGHLIGHT_IMPRESSION_LIMIT = 1
     }
 
@@ -41,21 +42,30 @@ class FenixTabGroupsFeatureDiscoveryConfiguration(
             }
             .distinctUntilChanged()
 
-    override val shouldHighlightMenuItem: Boolean
-        get() = tabGroupUiStateRepository.uiState.value.showMenuItemHighlight(showMenuItem)
+    override val showNewMenuItemBadge: Boolean
+        get() = tabGroupUiStateRepository.uiState.value.showNewBadge(showMenuItem)
 
     private val shouldHighlightToolbar: Boolean
         get() = tabGroupUiStateRepository.uiState.value.showToolbarHighlight(showMenuItem)
 
+    override val shouldHighlightMoreMenuItem: Boolean
+        get() = tabGroupUiStateRepository.uiState.value.showMoreMenuHighlight(showMenuItem)
+
     override fun recordMenuItemExposure() {
-        if (shouldHighlightMenuItem) {
+        if (showNewMenuItemBadge) {
             scope.launch { tabGroupUiStateRepository.incrementTabGroupMenuImpressionCount() }
         }
     }
 
     override fun recordMenuItemUsed() {
-        if (shouldHighlightMenuItem) {
+        if (showNewMenuItemBadge) {
             scope.launch { tabGroupUiStateRepository.recordTabGroupMenuItemUsed() }
+        }
+    }
+
+    override fun recordMoreMenuItemExposure() {
+        if (shouldHighlightMoreMenuItem) {
+            scope.launch { tabGroupUiStateRepository.incrementTabGroupMoreMenuHighlightImpressionCount() }
         }
     }
 
@@ -65,14 +75,22 @@ class FenixTabGroupsFeatureDiscoveryConfiguration(
         }
     }
 
-    private fun PersistedUIState?.showMenuItemHighlight(showMenuItem: Boolean) =
+    private fun PersistedUIState?.showNewBadge(showMenuItem: Boolean) =
         this != null &&
             showMenuItem &&
             tabGroupMenuImpressionCount < TAB_GROUP_MENU_IMPRESSION_LIMIT &&
-            !hasUserEverUsedTabGroupMenuItem
+            !hasUserEverUsedTabGroupMenuItem &&
+            !hasUserEverHadOneTabGroup
+
+    private fun PersistedUIState?.showMoreMenuHighlight(showMenuItem: Boolean) =
+        this != null &&
+            showMenuItem &&
+            tabGroupMoreMenuImpressionCount < TAB_GROUP_MORE_MENU_HIGHLIGHT_IMPRESSION_LIMIT &&
+            !hasUserEverUsedTabGroupMenuItem &&
+            !hasUserEverHadOneTabGroup
 
     private fun PersistedUIState?.showToolbarHighlight(showMenuItem: Boolean) =
         this != null &&
-            showMenuItemHighlight(showMenuItem) &&
+            showNewBadge(showMenuItem) &&
             tabGroupToolbarMenuHighlightImpressionCount < TAB_GROUP_TOOLBAR_HIGHLIGHT_IMPRESSION_LIMIT
 }

@@ -58,12 +58,12 @@ class TabGroupMenuItemProvider(
         private fun tabGroupItem(
             @StringRes title: Int,
             entryPoint: TabGroupFlowEntryPoint?,
-            isHighlighted: Boolean = false,
+            showNewBadge: Boolean = false,
         ): StandardMenuItem {
             return StandardMenuItem(
                 title = MenuItemTitle(Text.Resource(title)),
-                icon = MenuItemIconRes(iconsR.drawable.mozac_ic_tab_group_24, isHighlighted = isHighlighted),
-                showNewIndicator = isHighlighted,
+                icon = MenuItemIconRes(iconsR.drawable.mozac_ic_tab_group_24),
+                showNewIndicator = showNewBadge,
                 onShownEvent = entryPoint?.let { MenuAction.OnTabGroupMenuItemExposed },
                 onClickEvent = entryPoint?.let { MenuAction.Navigate.OpenTabGroupFlow(it) },
             )
@@ -79,32 +79,32 @@ class TabGroupMenuItemProvider(
             target != MenuTarget.BrowserTab -> MutableStateFlow(emptyList())
             else -> {
                 // Read once so the highlight stays stable while the menu is open, even after the exposure it records.
-                val isHighlighted = discoveryConfiguration.shouldHighlightMenuItem
+                val showNewBadge = discoveryConfiguration.showNewMenuItemBadge
                 tabDataCoordinator.tabsSnapshot
-                    .map { snapshot -> listOfNotNull(snapshot?.toMenuItem(isHighlighted = isHighlighted)) }
+                    .map { snapshot -> listOfNotNull(snapshot?.toMenuItem(showNewBadge = showNewBadge)) }
                     .stateIn(
                         scope = scope,
                         started = SharingStarted.Eagerly,
                         initialValue =
                             listOfNotNull(
-                                tabDataCoordinator.tabsSnapshot.value?.toMenuItem(isHighlighted = isHighlighted)
+                                tabDataCoordinator.tabsSnapshot.value?.toMenuItem(showNewBadge = showNewBadge)
                             ),
                     )
             }
         }
 
-    private fun TabsSnapshot.toMenuItem(isHighlighted: Boolean): MenuItem? {
+    private fun TabsSnapshot.toMenuItem(showNewBadge: Boolean): MenuItem? {
         val tab = selectedTab ?: return null
         if (tab.private) return null
         return if (tab.tabGroupId != null) {
             tabGroupItem(
-                isHighlighted = isHighlighted,
+                showNewBadge = showNewBadge,
                 title = R.string.browser_menu_move_to_tab_group,
                 entryPoint = TabGroupFlowEntryPoint.MoveTabToGroup(tab.id),
             )
         } else {
             tabGroupItem(
-                isHighlighted = isHighlighted,
+                showNewBadge = showNewBadge,
                 title = R.string.browser_menu_add_to_tab_group,
                 entryPoint = TabGroupFlowEntryPoint.AddTabToGroup(tab.id),
             )
@@ -134,3 +134,6 @@ class TabGroupMenuItemProvider(
         }
     }
 }
+
+/** Whether this menu item is the one adding a tab to a tab group or moving it to another one. */
+internal fun StandardMenuItem.isTabGroupMenuItem() = onClickEvent is MenuAction.Navigate.OpenTabGroupFlow

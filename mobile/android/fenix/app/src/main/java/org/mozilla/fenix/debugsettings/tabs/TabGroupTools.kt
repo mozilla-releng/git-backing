@@ -128,6 +128,7 @@ fun TabGroupTools(
                                 hasViewedTabGroupsPage = false,
                                 hasUserEverUsedTabGroupMenuItem = false,
                                 tabGroupMenuImpressionCount = 0,
+                                tabGroupMoreMenuImpressionCount = 0,
                                 tabGroupToolbarMenuHighlightImpressionCount = 0,
                             )
                     )
