@@ -154,6 +154,13 @@ interface nsIDragSession : nsISupports
   [notxpcom, nostdcall] unsigned long getEffectAllowedForTests();
 
   /**
+   * Returns the effectAllowed that the source page had after dragstart, as
+   * DRAGDROP_ACTION_* values, if the drag was started by a content process.
+   * Returns DRAGDROP_ACTION_UNINITIALIZED otherwise.
+   */
+  [notxpcom, nostdcall] unsigned long getSourceEffectAllowed();
+
+  /**
    * Returns true if current session was started with synthesized drag start.
    */
   [notxpcom, nostdcall] boolean isSynthesizedForTests();

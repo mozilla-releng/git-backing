@@ -730,7 +730,7 @@ class BrowserChild final : public nsMessageManagerScriptExecutor,
       const MaybeDiscarded<WindowContext>& aSourceWindowContext,
       const MaybeDiscarded<WindowContext>& aSourceTopWindowContext,
       nsIPrincipal* aPrincipal, nsTArray<IPCTransferableData>&& aTransferables,
-      const uint32_t& aAction);
+      const uint32_t& aAction, const uint32_t& aEffectAllowed);
 
   mozilla::ipc::IPCResult RecvUpdateDragSession(
       nsIPrincipal* aPrincipal, nsTArray<IPCTransferableData>&& aTransferables,

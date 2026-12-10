@@ -33,7 +33,8 @@ class RemoteDragStartData {
                       nsIPolicyContainer* aPolicyContainer,
                       nsICookieJarSettings* aCookieJarSettings,
                       WindowContext* aSourceWindowContext,
-                      WindowContext* aSourceTopWindowContext);
+                      WindowContext* aSourceTopWindowContext,
+                      uint32_t aEffectAllowed);
 
   void SetVisualization(
       already_AddRefed<gfx::DataSourceSurface> aVisualization) {
@@ -56,6 +57,10 @@ class RemoteDragStartData {
   WindowContext* GetSourceWindowContext() { return mSourceWindowContext; }
   WindowContext* GetSourceTopWindowContext() { return mSourceTopWindowContext; }
 
+  // The effectAllowed of the DataTransfer that the source page had at
+  // dragstart, as an nsIDragService::DRAGDROP_ACTION_* value.
+  uint32_t GetEffectAllowed() const { return mEffectAllowed; }
+
  private:
   virtual ~RemoteDragStartData();
 
@@ -68,6 +73,7 @@ class RemoteDragStartData {
   RefPtr<WindowContext> mSourceWindowContext;
   RefPtr<WindowContext> mSourceTopWindowContext;
   RefPtr<mozilla::gfx::SourceSurface> mVisualization;
+  const uint32_t mEffectAllowed;
 };
 
 }  // namespace mozilla::dom

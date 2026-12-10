@@ -268,6 +268,10 @@ uint32_t nsBaseDragSession::GetEffectAllowedForTests() {
   return mEffectAllowedForTests;
 }
 
+uint32_t nsBaseDragSession::GetSourceEffectAllowed() {
+  return mSourceEffectAllowed;
+}
+
 NS_IMETHODIMP nsBaseDragSession::SetDragEndPointForTests(float aScreenX,
                                                          float aScreenY) {
   MOZ_ASSERT(mDoingDrag);
@@ -550,6 +554,7 @@ nsresult nsBaseDragSession::InitWithRemoteImage(
   mImageOffset = CSSIntPoint(0, 0);
   mSourceWindowContext = mDragStartData->GetSourceWindowContext();
   mSourceTopWindowContext = mDragStartData->GetSourceTopWindowContext();
+  mSourceEffectAllowed = mDragStartData->GetEffectAllowed();
 
   mScreenPosition = RoundedToInt(aDragEvent->ScreenPoint(CallerType::System));
   mInputSource = aDragEvent->InputSource(CallerType::System);
@@ -805,6 +810,7 @@ nsresult nsBaseDragSession::EndDragSessionImpl(bool aDoneDrag,
   mSessionIsSynthesizedForTests = false;
   mSessionIsAsyncSynthesizedForTests = false;
   mEffectAllowedForTests = nsIDragService::DRAGDROP_ACTION_UNINITIALIZED;
+  mSourceEffectAllowed = nsIDragService::DRAGDROP_ACTION_UNINITIALIZED;
   mEndingSession = false;
   mCanDrop = false;
 

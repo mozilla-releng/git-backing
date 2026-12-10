@@ -1,0 +1,16 @@
+<!-- Any copyright is dedicated to the Public Domain.
+   - http://creativecommons.org/publicdomain/zero/1.0/ -->
+<!DOCTYPE html>
+<html>
+<head><meta charset="UTF-8"></head>
+<body>
+<div id="dropSource" draggable="true"
+     style="width:64px;height:64px;background-color:tomato"></div>
+<iframe id="iframe" style="width:200px;height:100px"></iframe>
+<script>
+document.getElementById("dropSource").addEventListener("dragstart", event => {
+  event.dataTransfer.effectAllowed = "copy";
+});
+</script>
+</body>
+</html>

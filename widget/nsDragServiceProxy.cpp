@@ -6,6 +6,7 @@
 #include "nsDragServiceProxy.h"
 
 #include "mozilla/dom/BrowserChild.h"
+#include "mozilla/dom/DataTransfer.h"
 #include "mozilla/dom/Document.h"
 #include "mozilla/gfx/2D.h"
 #include "mozilla/net/CookieJarSettings.h"
@@ -104,6 +105,10 @@ nsresult nsDragSessionProxy::InvokeDragSessionImpl(
   mozilla::net::CookieJarSettingsArgs csArgs;
   mozilla::net::CookieJarSettings::Cast(cookieJarSettings)->Serialize(csArgs);
 
+  const uint32_t effectAllowed =
+      mDataTransfer ? mDataTransfer->EffectAllowedInt()
+                    : nsIDragService::DRAGDROP_ACTION_UNINITIALIZED;
+
   LayoutDeviceIntRect dragRect;
   if (mHasImage || mSelection) {
     nsPresContext* pc;
@@ -121,10 +126,10 @@ nsresult nsDragSessionProxy::InvokeDragSessionImpl(
           LOGI("[%p] %s | sending PBrowser::InvokeDragSession with image data",
                this, __FUNCTION__);
           (void)child->SendInvokeDragSession(
-              std::move(transferables), aActionType, std::move(surfaceData),
-              stride, dataSurface->GetFormat(), dragRect, principal,
-              policyContainer, csArgs, mSourceWindowContext,
-              mSourceTopWindowContext);
+              std::move(transferables), aActionType, effectAllowed,
+              std::move(surfaceData), stride, dataSurface->GetFormat(),
+              dragRect, principal, policyContainer, csArgs,
+              mSourceWindowContext, mSourceTopWindowContext);
           return NS_OK;
         }
         NS_WARNING("Failed to create shared memory for drag session.");
@@ -135,7 +140,7 @@ nsresult nsDragSessionProxy::InvokeDragSessionImpl(
   LOGI("[%p] %s | sending PBrowser::InvokeDragSession without image data", this,
        __FUNCTION__);
   (void)child->SendInvokeDragSession(
-      std::move(transferables), aActionType, Nothing(), 0,
+      std::move(transferables), aActionType, effectAllowed, Nothing(), 0,
       static_cast<SurfaceFormat>(0), dragRect, principal, policyContainer,
       csArgs, mSourceWindowContext, mSourceTopWindowContext);
   return NS_OK;

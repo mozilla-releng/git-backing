@@ -16,6 +16,12 @@ support-files = [
 
 ["browser_bug1539497.js"]
 
+["browser_dragdrop_effect_allowed.js"]
+support-files = [
+  "file_dragdrop_effect_allowed_inner.html",
+  "file_dragdrop_effect_allowed_outer.html",
+]
+
 ["browser_dragdrop_invalid_remote_drag.js"]
 support-files = [
   "file_empty.html",

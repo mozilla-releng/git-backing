@@ -26,7 +26,8 @@ RemoteDragStartData::RemoteDragStartData(
     const LayoutDeviceIntRect& aRect, nsIPrincipal* aPrincipal,
     nsIPolicyContainer* aPolicyContainer,
     nsICookieJarSettings* aCookieJarSettings,
-    WindowContext* aSourceWindowContext, WindowContext* aSourceTopWindowContext)
+    WindowContext* aSourceWindowContext, WindowContext* aSourceTopWindowContext,
+    uint32_t aEffectAllowed)
     : mBrowserParent(aBrowserParent),
       mTransferableData(std::move(aTransferableData)),
       mRect(aRect),
@@ -34,7 +35,8 @@ RemoteDragStartData::RemoteDragStartData(
       mPolicyContainer(aPolicyContainer),
       mCookieJarSettings(aCookieJarSettings),
       mSourceWindowContext(aSourceWindowContext),
-      mSourceTopWindowContext(aSourceTopWindowContext) {}
+      mSourceTopWindowContext(aSourceTopWindowContext),
+      mEffectAllowed(aEffectAllowed) {}
 
 void RemoteDragStartData::AddInitialDnDDataTo(
     DataTransfer* aDataTransfer, nsIPrincipal** aPrincipal,

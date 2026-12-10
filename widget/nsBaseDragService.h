@@ -267,6 +267,11 @@ class nsBaseDragSession : public nsIDragSession {
   uint32_t mEffectAllowedForTests =
       nsIDragService::DRAGDROP_ACTION_UNINITIALIZED;
 
+  // The effectAllowed that the source page had after dragstart, if a content
+  // process started the drag. It is handed on to the content processes that
+  // receive the drag, and does not affect the native drag.
+  uint32_t mSourceEffectAllowed = nsIDragService::DRAGDROP_ACTION_UNINITIALIZED;
+
   // The input source of the drag event. Possible values are from MouseEvent.
   uint16_t mInputSource = mozilla::dom::MouseEvent_Binding::MOZ_SOURCE_MOUSE;
 

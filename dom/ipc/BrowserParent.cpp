@@ -4001,13 +4001,24 @@ nsresult BrowserParent::HandleEvent(Event* aEvent) {
 
 mozilla::ipc::IPCResult BrowserParent::RecvInvokeDragSession(
     nsTArray<IPCTransferableData>&& aTransferables, const uint32_t& aAction,
-    Maybe<BigBuffer>&& aVisualDnDData, const uint32_t& aStride,
-    const gfx::SurfaceFormat& aFormat, const LayoutDeviceIntRect& aDragRect,
+    const uint32_t& aEffectAllowed, Maybe<BigBuffer>&& aVisualDnDData,
+    const uint32_t& aStride, const gfx::SurfaceFormat& aFormat,
+    const LayoutDeviceIntRect& aDragRect,
     Tainted<RefPtr<nsIPrincipal>>&& aPrincipal,
     nsIPolicyContainer* aPolicyContainer,
     const CookieJarSettingsArgs& aCookieJarSettingsArgs,
     const MaybeDiscarded<WindowContext>& aSourceWindowContext,
     const MaybeDiscarded<WindowContext>& aSourceTopWindowContext) {
+  // The value is used to index DataTransfer's effect table, so only accept
+  // what DataTransfer::SetEffectAllowed can produce.
+  constexpr uint32_t kAllActions = nsIDragService::DRAGDROP_ACTION_COPY |
+                                   nsIDragService::DRAGDROP_ACTION_MOVE |
+                                   nsIDragService::DRAGDROP_ACTION_LINK;
+  if (aEffectAllowed != nsIDragService::DRAGDROP_ACTION_UNINITIALIZED &&
+      (aEffectAllowed & ~kAllActions)) {
+    return IPC_FAIL(this, "Invalid effectAllowed from content process");
+  }
+
   nsCOMPtr<nsIDragService> dragService =
       do_GetService("@mozilla.org/widget/dragservice;1");
   nsPresContext* presContext = mFrameElement->OwnerDoc()->GetPresContext();
@@ -4052,7 +4063,7 @@ mozilla::ipc::IPCResult BrowserParent::RecvInvokeDragSession(
   RefPtr<RemoteDragStartData> dragStartData = new RemoteDragStartData(
       this, std::move(aTransferables), aDragRect, *principal, aPolicyContainer,
       cookieJarSettings, aSourceWindowContext.GetMaybeDiscarded(),
-      aSourceTopWindowContext.GetMaybeDiscarded());
+      aSourceTopWindowContext.GetMaybeDiscarded(), aEffectAllowed);
 
   if (aVisualDnDData && aDragRect.width >= 0 && aDragRect.height >= 0) {
     const auto checkedSize = CheckedInt<int32_t>(aDragRect.height) * aStride;
@@ -4125,6 +4136,7 @@ void BrowserParent::MaybeInvokeDragSession(EventMessage aMessage) {
       GetIPCTransferableData(session, ipcTransferables);
       uint32_t action;
       session->GetDragAction(&action);
+      uint32_t effectAllowed = session->GetSourceEffectAllowed();
 
       RefPtr<WindowContext> sourceWC;
       session->GetSourceWindowContext(getter_AddRefs(sourceWC));
@@ -4133,7 +4145,8 @@ void BrowserParent::MaybeInvokeDragSession(EventMessage aMessage) {
       RefPtr<nsIPrincipal> principal;
       session->GetTriggeringPrincipal(getter_AddRefs(principal));
       (void)SendInvokeChildDragSession(sourceWC, sourceTopWC, principal,
-                                       std::move(ipcTransferables), action);
+                                       std::move(ipcTransferables), action,
+                                       effectAllowed);
     }
     return;
   }

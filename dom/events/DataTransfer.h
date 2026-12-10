@@ -288,6 +288,13 @@ class DataTransfer final : public nsISupports, public nsWrapperCache {
    * constants in nsIDragService.
    */
   uint32_t EffectAllowedInt() const { return mEffectAllowed; }
+  void SetEffectAllowedInt(uint32_t aEffectAllowedInt) {
+    MOZ_RELEASE_ASSERT(
+        aEffectAllowedInt == nsIDragService::DRAGDROP_ACTION_UNINITIALIZED ||
+            aEffectAllowedInt < std::size(sEffects),
+        "Bogus effect allowed value");
+    mEffectAllowed = aEffectAllowedInt;
+  }
 
   void GetMozTriggeringPrincipalURISpec(nsAString& aPrincipalURISpec);
 

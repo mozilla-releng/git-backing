@@ -671,8 +671,9 @@ class BrowserParent final : public PBrowserParent,
 
   mozilla::ipc::IPCResult RecvInvokeDragSession(
       nsTArray<IPCTransferableData>&& aTransferables, const uint32_t& aAction,
-      Maybe<BigBuffer>&& aVisualDnDData, const uint32_t& aStride,
-      const gfx::SurfaceFormat& aFormat, const LayoutDeviceIntRect& aDragRect,
+      const uint32_t& aEffectAllowed, Maybe<BigBuffer>&& aVisualDnDData,
+      const uint32_t& aStride, const gfx::SurfaceFormat& aFormat,
+      const LayoutDeviceIntRect& aDragRect,
       Tainted<RefPtr<nsIPrincipal>>&& aPrincipal,
       nsIPolicyContainer* aPolicyContainer,
       const CookieJarSettingsArgs& aCookieJarSettingsArgs,

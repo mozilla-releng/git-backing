@@ -2258,7 +2258,7 @@ mozilla::ipc::IPCResult BrowserChild::RecvInvokeChildDragSession(
     const MaybeDiscarded<WindowContext>& aSourceWindowContext,
     const MaybeDiscarded<WindowContext>& aSourceTopWindowContext,
     nsIPrincipal* aPrincipal, nsTArray<IPCTransferableData>&& aTransferables,
-    const uint32_t& aAction) {
+    const uint32_t& aAction, const uint32_t& aEffectAllowed) {
   if (nsCOMPtr<nsIDragService> dragService =
           do_GetService("@mozilla.org/widget/dragservice;1")) {
     nsIWidget* widget = WebWidget();
@@ -2270,6 +2270,7 @@ mozilla::ipc::IPCResult BrowserChild::RecvInvokeChildDragSession(
       session->SetDragAction(aAction);
       RefPtr<DataTransfer> dataTransfer = ConvertToDataTransfer(
           aPrincipal, std::move(aTransferables), eDragStart);
+      dataTransfer->SetEffectAllowedInt(aEffectAllowed);
       session->SetDataTransfer(dataTransfer);
       DRAGSERVICE_LOGD("[%p] %s | Successfully started dragSession: %p", this,
                        __FUNCTION__, session.get());
@@ -2287,6 +2288,9 @@ mozilla::ipc::IPCResult BrowserChild::RecvUpdateDragSession(
   if (RefPtr<nsIDragSession> session = GetDragSession()) {
     nsCOMPtr<DataTransfer> dataTransfer = ConvertToDataTransfer(
         aPrincipal, std::move(aTransferables), aEventMessage);
+    if (DataTransfer* oldDataTransfer = session->GetDataTransfer()) {
+      dataTransfer->SetEffectAllowedInt(oldDataTransfer->EffectAllowedInt());
+    }
     session->SetDataTransfer(dataTransfer);
     DRAGSERVICE_LOGD(
         "[%p] %s | session: %p | aEventMessage: %s | Updated dragSession "
