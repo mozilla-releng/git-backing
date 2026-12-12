@@ -21,6 +21,35 @@ Services.scriptloader.loadSubScript(
  * content sandboxing are blocked.
  */
 
+add_task(async function dumpHomeAcl() {
+  if (!isWin()) {
+    return;
+  }
+  const { Subprocess } = ChromeUtils.importESModule(
+    "resource://gre/modules/Subprocess.sys.mjs"
+  );
+  let home = GetHomeDir().path;
+  for (let [command, args] of [
+    ["C:\\Windows\\System32\\icacls.exe", [home]],
+    ["C:\\Windows\\System32\\icacls.exe", [GetHomeDir().parent.path]],
+    ["C:\\Windows\\System32\\whoami.exe", ["/all"]],
+  ]) {
+    let proc = await Subprocess.call({
+      command,
+      arguments: args,
+      stderr: "stdout",
+    });
+    let output = "";
+    let chunk;
+    while ((chunk = await proc.stdout.readString())) {
+      output += chunk;
+    }
+    let { exitCode } = await proc.wait();
+    info(`${command} ${args.join(" ")} (exit ${exitCode}):\n${output}`);
+  }
+  ok(true, "dumped home dir ACL");
+});
+
 //
 // Checks that sandboxing is enabled and at the appropriate level
 // setting before triggering tests that do the file I/O.
