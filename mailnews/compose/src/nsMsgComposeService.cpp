@@ -170,8 +170,7 @@ nsMsgComposeService::OpenComposeWindow(
     bool overrideComposeFormat =
         (format == nsIMsgCompFormat::OppositeOfDefault);
 
-    if (type != nsIMsgCompType::ForwardInline &&
-        Preferences::GetBool("mail.compose.draftloader.enabled", false) &&
+    if (Preferences::GetBool("mail.compose.draftloader.enabled", false) &&
         !StringBeginsWith(originalMsgURI, "file:"_ns) &&
         originalMsgURI.Find("type=application/x-message-display") ==
             kNotFound) {
@@ -944,6 +943,16 @@ nsMsgComposeService::ForwardMessage(const nsAString& forwardTo,
   if (NS_FAILED(rv) || !identity) {
     rv = GetDefaultIdentity(getter_AddRefs(identity));
     NS_ENSURE_SUCCESS(rv, rv);
+  }
+
+  if (aForwardType == nsIMsgComposeService::kForwardInline &&
+      Preferences::GetBool("mail.compose.draftloader.enabled", false)) {
+    nsCOMPtr<nsIMsgDraftLoader> draftLoader =
+        do_CreateInstance("@mozilla.org/messengercompose/draftloader;1", &rv);
+    NS_ENSURE_SUCCESS(rv, rv);
+    return draftLoader->SendForwardInline(uriToOpen, identity, aMsgHdr,
+                                          NS_ConvertUTF16toUTF8(forwardTo),
+                                          promise);
   }
 
   if (aForwardType == nsIMsgComposeService::kForwardInline) {

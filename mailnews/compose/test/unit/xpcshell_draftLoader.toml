@@ -1,0 +1,15 @@
+[DEFAULT]
+dupe-manifest = true
+head = "head_compose.js"
+prefs = ["mail.compose.draftloader.enabled=true"]
+support-files = ["data/*"]
+
+# Forward inline tests, run again with the JS DraftLoader.
+
+["test_forwardInlineAllHeaders.js"]
+
+["test_forwardInlineMalformedAttachment.js"]
+
+["test_forwardInlineRelatedAttachment.js"]
+
+["test_forwardMergeMixedCharsets.js"]

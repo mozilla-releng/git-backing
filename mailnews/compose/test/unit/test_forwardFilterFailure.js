@@ -55,6 +55,7 @@ add_setup(function () {
     gFilterList.loggingEnabled = false;
     AlertTestUtils.cleanup();
     Services.prefs.clearUserPref("mail.forward_message_mode");
+    Services.prefs.clearUserPref("mail.compose.draftloader.enabled");
   });
 });
 
@@ -166,4 +167,16 @@ add_task(async function testForwardAsAttachment() {
     "no failure should be logged"
   );
   await checkFailure(await forwardWithFilter(0, true));
+});
+
+add_task(async function testForwardInline() {
+  Services.prefs.setBoolPref("mail.compose.draftloader.enabled", true);
+  await forwardWithFilter(2, false);
+  Assert.ok(
+    !(await readFilterLog()).some(entry =>
+      entry.includes("Error forwarding message")
+    ),
+    "no failure should be logged"
+  );
+  await checkFailure(await forwardWithFilter(2, true));
 });

@@ -55,9 +55,13 @@ support-files = [
   "html/linkpreview.html",
 ]
 
-# Draft and template tests, run again with the JS DraftLoader.
+# Draft, template and forward inline tests, run again with the JS DraftLoader.
 
 ["browser_attachmentCloudDraft.js"]
+
+["browser_attachmentInAltForward.js"]
+
+["browser_attachmentOnlyMultipartMixedForward.js"]
 
 ["browser_customHeaders.js"]
 
@@ -69,8 +73,30 @@ reason = "See bug 1413851."
 
 ["browser_drafts.js"]
 
+["browser_forwardContentExchange.js"]
+
+["browser_forwardDefectiveCharset.js"]
+
+["browser_forwardHeaders.js"]
+
+["browser_forwardRFC822Attach.js"]
+
+["browser_forwardSignature.js"]
+
+["browser_forwardUTF8.js"]
+
+["browser_forwardedContent.js"]
+
 ["browser_inlineRelatedAttachmentDraft.js"]
+
+["browser_inlineRelatedAttachmentNntp.js"]
 
 ["browser_inlineRelatedImage.js"]
 
+["browser_malformedMultipartMixedForward.js"]
+
 ["browser_redirect.js"]
+
+["browser_relatedMixedRootForward.js"]
+
+["browser_sandwichedImageForward.js"]

@@ -345,6 +345,19 @@ export function replaceCidReferences(html, related) {
 }
 
 /**
+ * @param {string} text
+ * @returns {string} The text with HTML special characters escaped.
+ */
+export function escapeHTML(text) {
+  return text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+/**
  * Decode text in the given charset, falling back to treating the bytes as
  * Latin-1 if the charset is unknown.
  *
@@ -433,17 +446,15 @@ export function messageHeaders(message) {
 }
 
 /**
- * Remove the Content-* headers from a raw header block.
- *
- * @param {string} block
- * @returns {string}
+ * @param {MessageData} message
+ * @returns {string[]} The raw header fields of the message in order, still
+ *   folded, without line break at the end.
  */
-function stripContentHeaders(block) {
-  return block
+export function headerFields(message) {
+  return headerBlock(message)
+    .replace(/\r?\n/g, "\r\n")
     .split(/\r\n(?![ \t])/)
-    .filter(field => field && !/^content-/i.test(field))
-    .map(field => field + "\r\n")
-    .join("");
+    .filter(Boolean);
 }
 
 /**
@@ -481,11 +492,10 @@ async function decryptMessage(message) {
   const decrypter = new lazy.MimeTreeDecrypter();
   decrypter.mimeTree = tree;
 
-  const normalized = raw.replace(/\r?\n/g, "\r\n");
-  const headerEnd = normalized.indexOf("\r\n\r\n");
-  const outerHeaders = stripContentHeaders(
-    headerEnd == -1 ? normalized : normalized.slice(0, headerEnd + 2)
-  );
+  const outerHeaders = headerFields(raw)
+    .filter(field => !/^content-/i.test(field))
+    .map(field => field + "\r\n")
+    .join("");
 
   let inner;
   if (decrypter.isSMIME(tree)) {

@@ -9,18 +9,16 @@ interface nsIMsgIdentity;
 interface nsIMsgDBHdr;
 
 /**
- * Opens a compose window for an existing message, e.g. a draft or a
- * template, using the message's headers, body and attachments.
+ * Opens a compose window for an existing message, e.g. a draft, a template
+ * or a message forwarded inline, using the message's headers, body and
+ * attachments.
  */
-[scriptable, uuid(28fb17dd-45ae-4f1c-9bbe-3c2fc1da22ee)]
+[scriptable, uuid(6701e606-a5d5-4933-8467-f5098b3750b5)]
 interface nsIMsgDraftLoader : nsISupports
 {
   /**
    * @param msgURI - The URI of the message to open.
-   * @param type - The nsIMsgCompType to open the message as. Forward inline
-   *   isn't supported yet: it also needs the forwarded message header block
-   *   and sending without a window for filters, which will be ported in a
-   *   separate patch.
+   * @param type - The nsIMsgCompType to open the message as.
    * @param identity - The identity to compose with, unless the message
    *   specifies another one.
    * @param origMsgHdr - The header of the message.
@@ -35,4 +33,20 @@ interface nsIMsgDraftLoader : nsISupports
                  in nsIMsgDBHdr origMsgHdr,
                  in boolean overrideComposeFormat,
                  in boolean autodetectCharset);
+
+  /**
+   * Forward a message inline and send it without opening a compose window,
+   * as done by the forward message filter action.
+   *
+   * @param msgURI - The URI of the message to forward.
+   * @param identity - The identity to send with, unless the message
+   *   specifies another one.
+   * @param origMsgHdr - The header of the message.
+   * @param forwardTo - The recipients to forward to.
+   * @returns A promise which resolves once the message has been sent.
+   */
+  Promise sendForwardInline(in AUTF8String msgURI,
+                            in nsIMsgIdentity identity,
+                            in nsIMsgDBHdr origMsgHdr,
+                            in AUTF8String forwardTo);
 };

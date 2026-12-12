@@ -4,4 +4,5 @@
 
 XPCSHELL_TESTS_MANIFESTS += [
     "unit/xpcshell.toml",
+    "unit/xpcshell_draftLoader.toml",
 ]

@@ -7,10 +7,14 @@
  * converts plain text bodies to HTML.
  */
 
-const { decomposeMessage, plainTextToHTML, removeSpaceStuffing } =
-  ChromeUtils.importESModule(
-    "moz-src:///comm/mailnews/compose/src/DraftLoader.sys.mjs"
-  );
+const {
+  decomposeMessage,
+  insertForwardedHeaders,
+  plainTextToHTML,
+  removeSpaceStuffing,
+} = ChromeUtils.importESModule(
+  "moz-src:///comm/mailnews/compose/src/DraftLoader.sys.mjs"
+);
 const { headerBlock, messageHeaders } = ChromeUtils.importESModule(
   "moz-src:///comm/mailnews/compose/src/MessageParts.sys.mjs"
 );
@@ -535,4 +539,88 @@ add_task(function testRemoveSpaceStuffing() {
     "NoSpace\r\n OneSpace\r\n  TwoSpaces\r\nFrom x",
     "one leading space should be removed from each line"
   );
+});
+
+const FORWARDED = message(
+  "From: =?UTF-8?B?w4VzYQ==?= <asa@example.com>",
+  'To: "Bob, B" <bob@example.com>',
+  "Bcc: secret@example.com",
+  "Subject: =?UTF-8?Q?Hall=C3=A5?=",
+  "Date: Tue, 1 Dec 2026 10:00:00 +0100",
+  "X-Custom: <custom>",
+  "",
+  "body"
+);
+
+function forwardDelimiter() {
+  return Services.prefs.getComplexValue(
+    "mailnews.forward_header_originalmessage",
+    Ci.nsIPrefLocalizedString
+  ).data;
+}
+
+add_task(function testForwardedHeadersPlainText() {
+  const nl = Services.appinfo.OS == "WINNT" ? "\r\n" : "\n";
+  Assert.equal(
+    insertForwardedHeaders("Hello", FORWARDED, {
+      html: false,
+      mode: Ci.nsMimeHeaderDisplayTypes.NormalHeaders,
+    }),
+    [
+      "",
+      "",
+      forwardDelimiter(),
+      "Subject: Hallå",
+      "Date: Tue, 1 Dec 2026 10:00:00 +0100",
+      "From: Åsa <asa@example.com>",
+      "To: Bob, B <bob@example.com>",
+      "",
+      "Hello",
+    ].join(nl),
+    "normal headers should be decoded and put before the body"
+  );
+});
+
+add_task(function testForwardedHeadersHTML() {
+  const result = insertForwardedHeaders(
+    "<html><body>Hi</body></html>",
+    FORWARDED,
+    { html: true, mode: Ci.nsMimeHeaderDisplayTypes.MicroHeaders }
+  );
+  Assert.ok(
+    result.startsWith(`<HTML><BODY><BR><BR>${forwardDelimiter()}<TABLE`),
+    "HTML headers should start a new HTML document"
+  );
+  Assert.stringContains(
+    result,
+    "<TH VALIGN=BASELINE ALIGN=RIGHT NOWRAP>From: </TH>" +
+      "<TD>Åsa &lt;asa@example.com&gt;</TD>",
+    "header values should be escaped"
+  );
+  Assert.ok(
+    !result.includes("Date: "),
+    "micro headers should not include the date"
+  );
+  Assert.ok(
+    result.endsWith("<BR><BR><body>Hi</body></html>"),
+    "the body should follow without its html tag"
+  );
+});
+
+add_task(function testForwardedHeadersAll() {
+  const result = insertForwardedHeaders("", FORWARDED, {
+    html: false,
+    mode: Ci.nsMimeHeaderDisplayTypes.AllHeaders,
+  });
+  Assert.stringContains(
+    result,
+    "X-Custom: <custom>",
+    "all headers should include other headers"
+  );
+  Assert.stringContains(
+    result,
+    "To: Bob, B <bob@example.com>",
+    "address headers should be shown without quoting"
+  );
+  Assert.ok(!result.includes("secret"), "Bcc should never be included");
 });

@@ -8,6 +8,8 @@ import { MimeParser } from "resource:///modules/mimeParser.sys.mjs";
 import {
   dataURL,
   decodeText,
+  escapeHTML,
+  headerFields,
   mediaType,
   messageHeaders,
   parseTree,
@@ -24,6 +26,9 @@ import {
  */
 
 const lazy = {};
+ChromeUtils.defineLazyGetter(lazy, "mimeBundle", () =>
+  Services.strings.createBundle("chrome://messenger/locale/mime.properties")
+);
 ChromeUtils.defineLazyGetter(lazy, "log", () =>
   console.createInstance({
     logModule: "mail.compose.draftloader",
@@ -268,13 +273,7 @@ export function decomposeMessage(
  * @returns {string}
  */
 export function plainTextToHTML(text) {
-  const escaped = text
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-  const lines = escaped.split(/\r?\n|\r/);
+  const lines = escapeHTML(text).split(/\r?\n|\r/);
   // Trailing spaces mean format=flowed, unless it's a signature separator.
   const isFlowed = lines
     .slice(0, -1)
@@ -337,6 +336,156 @@ export function plainTextToHTML(text) {
   return html;
 }
 
+const ADDRESS_HEADERS = new Set([
+  "from",
+  "reply-to",
+  "to",
+  "cc",
+  "resent-from",
+  "resent-to",
+  "resent-cc",
+]);
+
+/**
+ * Put the headers of a message being forwarded inline in front of the body,
+ * as many as mail.show_headers asks for. Bcc is never included. Port of
+ * libmime's mime_insert_forwarded_message_headers().
+ *
+ * @param {string} body - The body, as HTML if html is set.
+ * @param {MessageData} message - The forwarded message.
+ * @param {object} options
+ * @param {boolean} options.html - Whether the body is HTML.
+ * @param {string} [options.charset=""] - The charset for raw 8-bit header
+ *   values.
+ * @param {integer} [options.mode] - The nsMimeHeaderDisplayTypes to use.
+ *   Defaults to the mail.show_headers pref.
+ * @returns {string} The body with the headers in front.
+ */
+export function insertForwardedHeaders(
+  body,
+  message,
+  {
+    html,
+    charset = "",
+    mode = Services.prefs.getIntPref(
+      "mail.show_headers",
+      Ci.nsMimeHeaderDisplayTypes.NormalHeaders
+    ),
+  }
+) {
+  const headers = messageHeaders(message);
+  /**
+   * @param {string} name
+   * @returns {?string} The first value of the header.
+   */
+  const first = name => rawHeader(headers, name)?.trim();
+  /**
+   * @param {string} name
+   * @returns {?string} All values of the header, comma separated.
+   */
+  const all = name =>
+    headers
+      .getRawHeader(name)
+      ?.map(value => value.trim())
+      .join(", ");
+  /**
+   * @param {?string} value
+   * @returns {?string} The value with encoded words decoded.
+   */
+  const decode = value =>
+    value &&
+    (MailServices.mimeConverter.decodeMimeHeader(value, charset, false, true) ||
+      value);
+  /**
+   * @param {?string} value
+   * @returns {?string} The addresses, decoded and without quoting.
+   */
+  const addresses = value =>
+    value &&
+    MailServices.headerParser
+      .parseEncodedHeader(value, charset, false)
+      .map(address => address.toString())
+      .join(", ");
+
+  /** @type {[string, string][]} */
+  const rows = [];
+  /**
+   * @param {integer} id - The mime.properties ID of the label.
+   * @param {?string} value - The decoded value. Empty values are skipped.
+   */
+  const add = (id, value) => {
+    if (value) {
+      rows.push([lazy.mimeBundle.GetStringFromID(id), value]);
+    }
+  };
+
+  if (mode == Ci.nsMimeHeaderDisplayTypes.AllHeaders) {
+    for (const field of headerFields(message)) {
+      const [, name, value] = /^([^:]*):(.*)$/s.exec(field) ?? [];
+      const lowerName = name?.trim().toLowerCase();
+      if (!lowerName || lowerName == "bcc") {
+        continue;
+      }
+      rows.push([
+        name.trimEnd(),
+        ADDRESS_HEADERS.has(lowerName)
+          ? addresses(value.trim())
+          : decode(value.trim()),
+      ]);
+    }
+  } else if (mode == Ci.nsMimeHeaderDisplayTypes.MicroHeaders) {
+    add(1009, addresses(all("from") || all("sender")));
+    add(1000, decode(first("subject")));
+    add(1004, addresses(all("resent-from") || all("resent-sender")));
+    add(1012, addresses(all("to")));
+    add(1013, addresses(all("cc")));
+    add(1014, decode(all("newsgroups")));
+  } else {
+    const newsgroups = decode(all("newsgroups"));
+    add(1000, decode(first("subject")));
+    add(1001, decode(first("resent-comments")));
+    add(1002, decode(all("resent-date")));
+    add(1004, addresses(all("resent-from") || all("resent-sender")));
+    add(1005, addresses(all("resent-to")));
+    add(1006, addresses(all("resent-cc")));
+    add(1007, decode(first("date")));
+    add(1009, addresses(all("from") || all("sender")));
+    add(1010, addresses(all("reply-to")));
+    add(1011, decode(first("organization")));
+    add(1012, addresses(all("to")));
+    add(1013, addresses(all("cc")));
+    add(1014, newsgroups);
+    add(1015, decode(all("followup-to")));
+    // References are only of interest for news.
+    if (newsgroups) {
+      add(1016, decode(all("references")));
+    }
+  }
+
+  const delimiter = Services.prefs.getComplexValue(
+    "mailnews.forward_header_originalmessage",
+    Ci.nsIPrefLocalizedString
+  ).data;
+
+  const nl = Services.appinfo.OS == "WINNT" ? "\r\n" : "\n";
+  if (!html) {
+    const lines = rows.map(([name, value]) => `${nl}${name}: ${value}`);
+    return `${nl}${nl}${delimiter}${lines.join("")}${nl}${nl}${body}`;
+  }
+  const cells = rows.map(
+    ([name, value]) =>
+      `<TR><TH VALIGN=BASELINE ALIGN=RIGHT NOWRAP>${escapeHTML(name)}: </TH>` +
+      `<TD>${escapeHTML(value)}</TD></TR>`
+  );
+  return (
+    `<HTML><BODY><BR><BR>${delimiter}` +
+    `<TABLE CELLPADDING=0 CELLSPACING=0 BORDER=0 class="moz-email-headers-table">` +
+    `${cells.join("")}</TABLE>${nl}<BR><BR>` +
+    // The body goes into the new HTML element.
+    body.replace(/^<html[^>]*>/i, "")
+  );
+}
+
 /**
  * Port of NS_MsgGetPriorityFromString().
  *
@@ -361,7 +510,8 @@ function priorityName(value) {
 }
 
 /**
- * Opens existing messages, like drafts and templates, in a compose window.
+ * Opens existing messages, like drafts and templates, in a compose window,
+ * and forwards messages inline.
  *
  * @implements {nsIMsgDraftLoader}
  */
@@ -384,25 +534,70 @@ export class DraftLoader {
     overrideComposeFormat,
     autodetectCharset
   ) {
-    this.#loadDraft(
+    this.#prepareComposeParams(
       msgURI,
       type,
       identity,
       origMsgHdr,
       overrideComposeFormat,
       autodetectCharset
-    ).catch(e => lazy.log.error(`Loading ${msgURI} failed`, e));
+    )
+      .then(params =>
+        MailServices.compose.OpenComposeWindowWithParams(null, params)
+      )
+      .catch(e => lazy.log.error(`Loading ${msgURI} failed`, e));
   }
 
   /**
+   * @param {string} msgURI
+   * @param {nsIMsgIdentity} identity
+   * @param {nsIMsgDBHdr} origMsgHdr
+   * @param {string} forwardTo
+   * @returns {Promise<void>}
+   */
+  async sendForwardInline(msgURI, identity, origMsgHdr, forwardTo) {
+    try {
+      const params = await this.#prepareComposeParams(
+        msgURI,
+        Ci.nsIMsgCompType.ForwardInline,
+        identity,
+        origMsgHdr,
+        false,
+        false
+      );
+      params.composeFields.to = forwardTo;
+      const compose = Cc[
+        "@mozilla.org/messengercompose/compose;1"
+      ].createInstance(Ci.nsIMsgCompose);
+      compose.initialize(params);
+      await compose.sendMsg(
+        Ci.nsIMsgSend.nsMsgDeliverNow,
+        params.identity,
+        null,
+        null
+      );
+      origMsgHdr.folder.addMessageDispositionState(
+        origMsgHdr,
+        Ci.nsIMsgFolder.nsMsgDispositionState_Forwarded
+      );
+    } catch (e) {
+      lazy.log.error(`Forwarding ${msgURI} failed`, e);
+      throw e;
+    }
+  }
+
+  /**
+   * Read a message and set up the compose params to open it with.
+   *
    * @param {string} originalMsgURI
    * @param {integer} type - The nsIMsgCompType.
    * @param {nsIMsgIdentity} identity
    * @param {?nsIMsgDBHdr} origMsgHdr
    * @param {boolean} overrideComposeFormat
    * @param {boolean} autodetectCharset
+   * @returns {Promise<nsIMsgComposeParams>}
    */
-  async #loadDraft(
+  async #prepareComposeParams(
     originalMsgURI,
     type,
     identity,
@@ -410,19 +605,18 @@ export class DraftLoader {
     overrideComposeFormat,
     autodetectCharset
   ) {
-    // See nsIMsgDraftLoader.loadDraft().
-    if (type == Ci.nsIMsgCompType.ForwardInline) {
-      throw new Error("Forward inline is not supported yet");
-    }
     if (type == Ci.nsIMsgCompType.ReplyWithTemplate) {
       type = Ci.nsIMsgCompType.Template;
     }
     const isDraft = type == Ci.nsIMsgCompType.Draft;
+    const isForward = type == Ci.nsIMsgCompType.ForwardInline;
 
     const { raw, partURL } = await readMessage(originalMsgURI);
-    const draftInfo = raw.length
-      ? rawHeader(messageHeaders(raw), "x-mozilla-draft-info")
-      : null;
+    // Draft settings don't apply to a forwarded message.
+    const draftInfo =
+      raw.length && !isForward
+        ? rawHeader(messageHeaders(raw), "x-mozilla-draft-info")
+        : null;
     /**
      * @param {string} name
      * @returns {string}
@@ -440,7 +634,10 @@ export class DraftLoader {
     ].createInstance(Ci.nsIMsgCompFields);
 
     if (!message) {
-      this.#openComposeWindow(
+      if (isForward) {
+        throw new Error("There is no message to forward");
+      }
+      return this.#createParams(
         fields,
         Ci.nsIMsgCompType.New,
         Ci.nsIMsgCompFormat.Default,
@@ -448,7 +645,6 @@ export class DraftLoader {
         "",
         origMsgHdr
       );
-      return;
     }
 
     const { headers } = message;
@@ -488,29 +684,40 @@ export class DraftLoader {
           ) || value
         : "";
 
-    fields.from = toUnicode(rawHeader(headers, "from"));
-    fields.replyTo = toUnicode(rawHeader(headers, "reply-to"));
-    fields.to = toUnicode(rawHeaderAll(headers, "to"));
-    fields.cc = toUnicode(rawHeaderAll(headers, "cc"));
-    fields.bcc = toUnicode(rawHeaderAll(headers, "bcc"));
-    fields.subject = decode(rawHeader(headers, "subject"));
-    fields.newsgroups = decode(rawHeaderAll(headers, "newsgroups"));
-    fields.followupTo = decode(rawHeaderAll(headers, "followup-to"));
-    fields.references = decode(rawHeaderAll(headers, "references"));
-    const priority = decode(rawHeader(headers, "x-priority"));
-    if (priority) {
-      fields.priority = priorityName(priority);
-    }
-    const otherHeaders = Services.prefs
-      .getCharPref("mail.compose.other.header", "")
-      .toLowerCase()
-      .split(",")
-      .map(name => name.trim())
-      .filter(Boolean);
-    if (otherHeaders.length) {
-      fields.otherHeaders = otherHeaders.map(name =>
-        decode(rawHeader(headers, name))
-      );
+    const subject = decode(rawHeader(headers, "subject"));
+    if (isForward) {
+      // Forwarding only keeps the subject, the rest is for the new message.
+      if (subject) {
+        const prefix =
+          Services.prefs.getStringPref("mail.forward_subject_prefix", "") ||
+          "Fwd";
+        fields.subject = `${prefix}: ${subject}`;
+      }
+    } else {
+      fields.from = toUnicode(rawHeader(headers, "from"));
+      fields.replyTo = toUnicode(rawHeader(headers, "reply-to"));
+      fields.to = toUnicode(rawHeaderAll(headers, "to"));
+      fields.cc = toUnicode(rawHeaderAll(headers, "cc"));
+      fields.bcc = toUnicode(rawHeaderAll(headers, "bcc"));
+      fields.subject = subject;
+      fields.newsgroups = decode(rawHeaderAll(headers, "newsgroups"));
+      fields.followupTo = decode(rawHeaderAll(headers, "followup-to"));
+      fields.references = decode(rawHeaderAll(headers, "references"));
+      const priority = decode(rawHeader(headers, "x-priority"));
+      if (priority) {
+        fields.priority = priorityName(priority);
+      }
+      const otherHeaders = Services.prefs
+        .getCharPref("mail.compose.other.header", "")
+        .toLowerCase()
+        .split(",")
+        .map(name => name.trim())
+        .filter(Boolean);
+      if (otherHeaders.length) {
+        fields.otherHeaders = otherHeaders.map(name =>
+          decode(rawHeader(headers, name))
+        );
+      }
     }
     fields.contentLanguage = rawHeader(headers, "content-language") ?? "";
 
@@ -545,45 +752,57 @@ export class DraftLoader {
 
     const { body } = message;
     const attachments = [...message.attachments];
-    let composeFormat = Ci.nsIMsgCompFormat.Default;
+    const hasText = !!body && isMessageBodyType(body.type);
+    const isHTML = hasText && body.type == "text/html";
+    let text = "";
 
-    if (body && !isMessageBodyType(body.type)) {
-      composeFormat = Ci.nsIMsgCompFormat.PlainText;
-      attachments.unshift(body);
-    } else if (body) {
-      const isHTML = body.type == "text/html";
+    if (hasText) {
       /**
        * @param {DraftPiece} piece
        * @returns {string}
        */
       const textOf = piece => {
-        const text = decodeText(
+        const decoded = decodeText(
           piece.data,
           autodetectCharset
             ? ""
             : piece.part.headers.contentType.get("charset") || charset
         );
-        return isFlowedPart(piece) ? removeSpaceStuffing(text) : text;
+        return isFlowedPart(piece) ? removeSpaceStuffing(decoded) : decoded;
       };
       // libmime keeps the line break before a boundary in each part, so the
       // parts end up separated by an empty line.
-      fields.body = [body, ...message.appendedBodies]
+      text = [body, ...message.appendedBodies]
         .map(textOf)
         .join(Services.appinfo.OS == "WINNT" ? "\r\n\r\n" : "\n\n");
+    } else if (body) {
+      attachments.unshift(body);
+    }
 
-      // Edit as new uses the identity's format, the others keep the format
-      // of the message. Both can be overridden to the other format.
-      let wantsHTML = isHTML;
-      if (type == Ci.nsIMsgCompType.EditAsNew) {
-        wantsHTML = identity.composeHtml != overrideComposeFormat;
-      } else if (overrideComposeFormat) {
-        wantsHTML = !wantsHTML;
-      }
-      if (wantsHTML && !isHTML) {
-        fields.body = plainTextToHTML(fields.body);
-      } else if (!wantsHTML && isHTML) {
-        fields.ConvertBodyToPlainText();
-      }
+    // Edit as new and forwarding use the identity's format, the others keep
+    // the format of the message. All can be overridden to the other format.
+    let wantsHTML = isHTML;
+    if (type == Ci.nsIMsgCompType.EditAsNew || isForward) {
+      wantsHTML = identity.composeHtml != overrideComposeFormat;
+    } else if (overrideComposeFormat) {
+      wantsHTML = !wantsHTML;
+    }
+    if (hasText && wantsHTML && !isHTML) {
+      text = plainTextToHTML(text);
+    }
+    if (isForward && body) {
+      // HTML bodies get HTML headers, and are converted to plain text after.
+      text = insertForwardedHeaders(text, raw, {
+        html: isHTML || wantsHTML,
+        charset,
+      });
+    }
+    fields.body = text;
+    if (isHTML && !wantsHTML) {
+      fields.ConvertBodyToPlainText();
+    }
+    let composeFormat = Ci.nsIMsgCompFormat.Default;
+    if (hasText || isForward) {
       composeFormat = wantsHTML
         ? Ci.nsIMsgCompFormat.HTML
         : Ci.nsIMsgCompFormat.PlainText;
@@ -600,8 +819,8 @@ export class DraftLoader {
       fields.addAttachment(await this.#createAttachment(piece));
     }
 
-    if (body) {
-      this.#openComposeWindow(
+    if (body || isForward) {
+      return this.#createParams(
         fields,
         type,
         composeFormat,
@@ -609,16 +828,15 @@ export class DraftLoader {
         originalMsgURI,
         origMsgHdr
       );
-    } else {
-      this.#openComposeWindow(
-        fields,
-        isDraft ? Ci.nsIMsgCompType.Draft : Ci.nsIMsgCompType.Template,
-        composeFormat,
-        identity,
-        "",
-        origMsgHdr
-      );
     }
+    return this.#createParams(
+      fields,
+      isDraft ? Ci.nsIMsgCompType.Draft : Ci.nsIMsgCompType.Template,
+      composeFormat,
+      identity,
+      "",
+      origMsgHdr
+    );
   }
 
   /**
@@ -694,15 +912,9 @@ export class DraftLoader {
    * @param {nsIMsgIdentity} identity
    * @param {string} originalMsgURI - The URI of the message, or "".
    * @param {?nsIMsgDBHdr} origMsgHdr
+   * @returns {nsIMsgComposeParams}
    */
-  #openComposeWindow(
-    fields,
-    type,
-    format,
-    identity,
-    originalMsgURI,
-    origMsgHdr
-  ) {
+  #createParams(fields, type, format, identity, originalMsgURI, origMsgHdr) {
     const params = Cc[
       "@mozilla.org/messengercompose/composeparams;1"
     ].createInstance(Ci.nsIMsgComposeParams);
@@ -716,6 +928,6 @@ export class DraftLoader {
     if (origMsgHdr) {
       params.origMsgHdr = origMsgHdr;
     }
-    MailServices.compose.OpenComposeWindowWithParams(null, params);
+    return params;
   }
 }
