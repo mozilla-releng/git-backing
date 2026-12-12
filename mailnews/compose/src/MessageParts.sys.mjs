@@ -1,0 +1,548 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+
+/**
+ * Helpers to read messages and pick their parts the way libmime does, shared
+ * by the code which turns existing messages into new ones.
+ */
+
+import { MailServices } from "resource:///modules/MailServices.sys.mjs";
+import { MailStringUtils } from "resource:///modules/MailStringUtils.sys.mjs";
+import { jsmime } from "resource:///modules/jsmime.sys.mjs";
+import { MimeParser } from "resource:///modules/mimeParser.sys.mjs";
+
+const lazy = {};
+ChromeUtils.defineESModuleGetters(lazy, {
+  MimeTreeDecrypter: "chrome://openpgp/content/modules/MimeTree.sys.mjs",
+  getMimeTree: "chrome://openpgp/content/modules/MimeTree.sys.mjs",
+});
+
+/**
+ * @typedef {Map<string, any> & {
+ *   contentType: Map<string, string> & { type: string },
+ *   getRawHeader(name: string): string[] | undefined,
+ * }} StructuredHeaders - Headers as parsed by jsmime.
+ */
+
+/**
+ * @typedef {string|string[]} MessageData - A message as a binary string, or as
+ *   chunks of one, so that a large message needn't be copied into one string.
+ */
+
+/**
+ * @typedef {object} MessagePart - A MIME part of the parsed message.
+ * @property {string} partNum - The jsmime part number.
+ * @property {StructuredHeaders} headers - The part headers.
+ * @property {string} body - The transfer-decoded body, as a binary string.
+ * @property {MessagePart[]} children - The sub parts.
+ */
+
+const PARSE_CHUNK_SIZE = 256 * 1024;
+
+/**
+ * jsmime emitter which collects the parts of a message into a tree.
+ */
+class PartTreeEmitter {
+  /**
+   * The top level part, once parsing has started.
+   *
+   * @type {?MessagePart}
+   */
+  root = null;
+
+  /**
+   * The parts currently being parsed, innermost last.
+   *
+   * @type {MessagePart[]}
+   */
+  #stack = [];
+
+  /**
+   * @param {string} partNum
+   * @param {StructuredHeaders} headers
+   */
+  startPart(partNum, headers) {
+    const part = { partNum, headers, body: "", children: [] };
+    const parent = this.#stack.at(-1);
+    if (parent) {
+      parent.children.push(part);
+    } else {
+      this.root = part;
+    }
+    this.#stack.push(part);
+  }
+
+  endPart() {
+    this.#stack.pop();
+  }
+
+  /**
+   * @param {string} partNum
+   * @param {string} data - The decoded data, as a binary string.
+   */
+  deliverPartData(partNum, data) {
+    this.#stack.at(-1).body += data;
+  }
+}
+
+/**
+ * Parse a message into a tree of parts. Attached messages are not descended
+ * into, so their body is the whole attached message.
+ *
+ * @param {MessageData} message
+ * @returns {?MessagePart}
+ */
+export function parseTree(message) {
+  const emitter = new PartTreeEmitter();
+  const parser = new jsmime.MimeParser(emitter, {
+    bodyformat: "decode",
+    strformat: "binarystring",
+    decodeSubMessages: false,
+  });
+  // jsmime decodes each chunk it gets at once, needing several copies of it.
+  for (const chunk of [message].flat()) {
+    for (let start = 0; start < chunk.length; start += PARSE_CHUNK_SIZE) {
+      parser.deliverData(chunk.slice(start, start + PARSE_CHUNK_SIZE));
+    }
+  }
+  parser.deliverEOF();
+  return emitter.root;
+}
+
+/**
+ * @param {StructuredHeaders} headers
+ * @param {string} name - The lowercase header name.
+ * @returns {?string} The first raw value of the header.
+ */
+export function rawHeader(headers, name) {
+  return headers.getRawHeader(name)?.[0] ?? null;
+}
+
+/**
+ * @param {MessagePart} part
+ * @returns {string} The lowercase media type, e.g. "text/html".
+ */
+export function mediaType(part) {
+  return part.headers.contentType.type.toLowerCase();
+}
+
+/**
+ * @param {string} value - A Content-ID, possibly in angle brackets.
+ * @returns {string} The bare lowercase Content-ID.
+ */
+export function normalizeContentId(value) {
+  return value.trim().replace(/^<|>$/g, "").toLowerCase();
+}
+
+/**
+ * @param {MessagePart} part
+ * @returns {string} The normalized Content-ID of the part, or "".
+ */
+export function contentId(part) {
+  return normalizeContentId(rawHeader(part.headers, "content-id") ?? "");
+}
+
+/**
+ * @typedef {object} RelatedStructure - The parts of a multipart/related.
+ * @property {MessagePart} head - The root part, which is shown.
+ * @property {MessagePart[]} others - The other parts, in order.
+ * @property {Map<string, MessagePart>} resources - The other parts with a
+ *   Content-ID, by lowercase Content-ID.
+ */
+
+/**
+ * Port of libmime's MimeMultipartRelated, which takes the part the start
+ * parameter refers to as root, or else the first part.
+ *
+ * @param {MessagePart} part - A multipart/related part.
+ * @returns {?RelatedStructure} The structure, or null if there are no parts.
+ */
+export function relatedStructure(part) {
+  const start = normalizeContentId(part.headers.contentType.get("start") ?? "");
+  const head =
+    (start && part.children.find(child => contentId(child) == start)) ||
+    part.children[0];
+  if (!head) {
+    return null;
+  }
+  const others = part.children.filter(child => child != head);
+  return {
+    head,
+    others,
+    resources: new Map(
+      others.filter(contentId).map(child => [contentId(child), child])
+    ),
+  };
+}
+
+const Priority = {
+  UNDISPLAYABLE: 0,
+  LOW: 1,
+  TEXT_UNKNOWN: 2,
+  TEXT_PLAIN: 3,
+  NORMAL: 4,
+  HIGH: 5,
+  HIGHEST: 6,
+};
+
+/**
+ * Port of libmime's MimeMultipartAlternative_display_part_p().
+ *
+ * @param {MessagePart} part
+ * @param {boolean} preferPlaintext
+ * @returns {integer} The Priority of the part as an alternative.
+ */
+function alternativePriority(part, preferPlaintext) {
+  if (!rawHeader(part.headers, "content-type")) {
+    return Priority.UNDISPLAYABLE;
+  }
+  const type = mediaType(part);
+  if (type == "text") {
+    return preferPlaintext ? Priority.HIGH : Priority.TEXT_UNKNOWN;
+  }
+  if (type == "text/plain") {
+    return preferPlaintext ? Priority.HIGHEST : Priority.TEXT_PLAIN;
+  }
+  if (/^text\/(html|enriched|richtext|rtf)$/.test(type)) {
+    return Priority.HIGH;
+  }
+  if (type == "text/calendar") {
+    return Priority.NORMAL;
+  }
+  if (type.startsWith("text/")) {
+    return Priority.TEXT_UNKNOWN;
+  }
+  if (type.startsWith("image/")) {
+    return preferPlaintext ? Priority.UNDISPLAYABLE : Priority.LOW;
+  }
+  if (type.startsWith("multipart/") || type.startsWith("message/")) {
+    return Priority.NORMAL;
+  }
+  return Priority.UNDISPLAYABLE;
+}
+
+/**
+ * Pick the alternatives libmime would show: the last one of the highest
+ * priority, and the calendar parts and misplaced attachments after it.
+ *
+ * @param {MessagePart[]} alternatives
+ * @returns {MessagePart[]} The chosen alternative first, or nothing if none
+ *   can be displayed.
+ */
+export function pickAlternatives(alternatives) {
+  const preferPlaintext = Services.prefs.getBoolPref(
+    "mailnews.display.prefer_plaintext",
+    false
+  );
+  const priorities = alternatives.map(part =>
+    alternativePriority(part, preferPlaintext)
+  );
+  const best = Math.max(Priority.UNDISPLAYABLE, ...priorities);
+  if (best == Priority.UNDISPLAYABLE) {
+    return [];
+  }
+  const chosen = priorities.lastIndexOf(best);
+  const extras = alternatives.slice(chosen + 1).filter(part => {
+    if (!rawHeader(part.headers, "content-type")) {
+      return false;
+    }
+    const type = mediaType(part);
+    return (
+      type == "text/calendar" ||
+      (!type.startsWith("text/") && !type.startsWith("multipart/"))
+    );
+  });
+  return [alternatives[chosen], ...extras];
+}
+
+/**
+ * @param {MessagePart} part
+ * @returns {string} The file name of the part, or "".
+ */
+export function partName(part) {
+  const disposition = rawHeader(part.headers, "content-disposition") ?? "";
+  return (
+    (disposition && MimeParser.getParameter(disposition, "filename")) ||
+    part.headers.contentType.get("name") ||
+    ""
+  );
+}
+
+/**
+ * @param {MessagePart} part
+ * @returns {string} A data URL with the body of the part.
+ */
+export function dataURL(part) {
+  return `data:${mediaType(part)};base64,${btoa(part.body)}`;
+}
+
+/**
+ * @param {nsIURI} messageURL - The URL to load the message from.
+ * @param {MessagePart} part
+ * @returns {string} The URL libmime uses for the part.
+ */
+function messagePartURL(messageURL, part) {
+  const params = new URLSearchParams(messageURL.query);
+  params.delete("type");
+  params.set("part", part.partNum ? `1.${part.partNum}` : "1");
+  params.set("type", mediaType(part));
+  params.set("filename", partName(part) || mediaType(part).replace("/", "."));
+  return messageURL.mutate().setQuery(params.toString()).finalize().spec;
+}
+
+/**
+ * @typedef {object} RelatedContext
+ * @property {Map<string, MessagePart>} parts - The related parts by lowercase
+ *   Content-ID.
+ * @property {Set<MessagePart>} hidden - Gets the parts added which are shown in
+ *   the body, and therefore not attached.
+ * @property {function(MessagePart):string} partURL - Returns the URL to
+ *   reference a part with.
+ */
+
+/**
+ * Replace attribute values which are cid: references to related parts, if
+ * the part can be shown inline or is the target of a link.
+ *
+ * @param {string} html - The HTML, as a binary string.
+ * @param {RelatedContext} related
+ * @returns {string}
+ */
+export function replaceCidReferences(html, related) {
+  return html.replace(/<[^>]*>/g, tag => {
+    const isAnchor = /^<a\s/i.test(tag);
+    return tag.replace(
+      /(=\s*)(["']?)cid:([^"'\s>]+)\2/gi,
+      (match, assign, quote, cid) => {
+        cid = cid.toLowerCase();
+        let part = related.parts.get(cid);
+        if (!part) {
+          try {
+            part = related.parts.get(decodeURIComponent(cid));
+          } catch (e) {}
+        }
+        if (!part) {
+          return match;
+        }
+        const type = mediaType(part);
+        if (
+          !isAnchor &&
+          !type.startsWith("image/") &&
+          !type.startsWith("text/")
+        ) {
+          return match;
+        }
+        // Named text files are what the user needs, so keep attaching them.
+        if (!(partName(part) && type.startsWith("text/"))) {
+          related.hidden.add(part);
+        }
+        quote ||= '"';
+        return `${assign}${quote}${related.partURL(part)}${quote}`;
+      }
+    );
+  });
+}
+
+/**
+ * Decode text in the given charset, falling back to treating the bytes as
+ * Latin-1 if the charset is unknown.
+ *
+ * @param {string} data - The bytes, as a binary string.
+ * @param {string} charset - The charset, or "" to detect it.
+ * @returns {string}
+ */
+export function decodeText(data, charset) {
+  if (!charset) {
+    charset = MailStringUtils.detectCharset(data);
+  }
+  try {
+    return MailStringUtils.byteStringToString(data, charset || "utf-8");
+  } catch (e) {
+    return data;
+  }
+}
+
+/**
+ * Read the whole message.
+ *
+ * @param {string} msgURI
+ * @returns {Promise<string[]>} The message, in chunks.
+ */
+function fetchMessage(msgURI) {
+  return new Promise((resolve, reject) => {
+    /** @type {string[]} */
+    const chunks = [];
+    let stream = null;
+    MailServices.messageServiceFromURI(msgURI).streamMessage(
+      msgURI,
+      {
+        onStartRequest() {},
+        onDataAvailable(request, inputStream, offset, count) {
+          if (!stream) {
+            stream = Cc["@mozilla.org/binaryinputstream;1"].createInstance(
+              Ci.nsIBinaryInputStream
+            );
+            stream.setInputStream(inputStream);
+          }
+          chunks.push(stream.readBytes(count));
+        },
+        onStopRequest(request, status) {
+          if (Components.isSuccessCode(status)) {
+            resolve(chunks);
+          } else {
+            reject(new Components.Exception("Reading message failed", status));
+          }
+        },
+        QueryInterface: ChromeUtils.generateQI(["nsIStreamListener"]),
+      },
+      null,
+      false,
+      "",
+      false
+    );
+  });
+}
+
+/**
+ * @param {MessageData} message
+ * @returns {string} The headers of the message, without the empty line ending
+ *   them, found the way jsmime finds their end.
+ */
+export function headerBlock(message) {
+  const endOfHeaders = /^\r?\n|(\r?\n)\1/g;
+  let headers = "";
+  for (const chunk of [message].flat()) {
+    // An end of headers can start at most 3 characters before the new data.
+    endOfHeaders.lastIndex = Math.max(0, headers.length - 3);
+    headers += chunk;
+    const end = endOfHeaders.exec(headers);
+    if (end) {
+      return headers.slice(0, end.index);
+    }
+  }
+  return headers;
+}
+
+/**
+ * @param {MessageData} message
+ * @returns {StructuredHeaders} The headers of the message.
+ */
+export function messageHeaders(message) {
+  return MimeParser.extractHeaders(headerBlock(message));
+}
+
+/**
+ * Remove the Content-* headers from a raw header block.
+ *
+ * @param {string} block
+ * @returns {string}
+ */
+function stripContentHeaders(block) {
+  return block
+    .split(/\r\n(?![ \t])/)
+    .filter(field => field && !/^content-/i.test(field))
+    .map(field => field + "\r\n")
+    .join("");
+}
+
+/**
+ * MimeTree stores decrypted raw header values as strings, but parsed ones as
+ * arrays.
+ *
+ * @param {string|string[]} value
+ * @returns {string}
+ */
+function joinRawHeader(value) {
+  return [value].flat().join("");
+}
+
+/**
+ * Decrypt a message which is encrypted as a whole with S/MIME or PGP/MIME,
+ * like libmime does when loading a draft. Other messages are returned
+ * unchanged.
+ *
+ * @param {string[]} message - The message, in chunks.
+ * @returns {Promise<string[]>} The decrypted message.
+ */
+async function decryptMessage(message) {
+  if (!message.length) {
+    return message;
+  }
+  const type = messageHeaders(message).contentType.type.toLowerCase();
+  if (type != "application/pkcs7-mime" && type != "multipart/encrypted") {
+    return message;
+  }
+  const raw = message.join("");
+  const tree = lazy.getMimeTree(raw, true);
+  if (!tree) {
+    return message;
+  }
+  const decrypter = new lazy.MimeTreeDecrypter();
+  decrypter.mimeTree = tree;
+
+  const normalized = raw.replace(/\r?\n/g, "\r\n");
+  const headerEnd = normalized.indexOf("\r\n\r\n");
+  const outerHeaders = stripContentHeaders(
+    headerEnd == -1 ? normalized : normalized.slice(0, headerEnd + 2)
+  );
+
+  let inner;
+  if (decrypter.isSMIME(tree)) {
+    decrypter.decryptSMIME(tree);
+    if (!decrypter.cryptoChanged) {
+      return message;
+    }
+    inner = "";
+    for (const [name, value] of tree.headers._rawHeaders) {
+      if (name.startsWith("content-")) {
+        inner += `${name}: ${joinRawHeader(value)}\r\n`;
+      }
+    }
+    inner += "\r\n" + tree.body;
+  } else if (decrypter.isPgpMime(tree)) {
+    await decrypter.decryptPGPMIME(tree);
+    if (!decrypter.cryptoChanged) {
+      return message;
+    }
+    if (tree.subParts[0]?.decryptedPgpMime) {
+      inner = tree.subParts[0].body;
+    } else {
+      inner = `content-type: ${joinRawHeader(
+        tree.headers._rawHeaders.get("content-type")
+      )}\r\n\r\n${tree.body}`;
+    }
+  } else {
+    return message;
+  }
+  return [outerHeaders + inner];
+}
+
+/**
+ * @typedef {object} ReadMessage
+ * @property {string[]} stored - The message as stored, in chunks.
+ * @property {string[]} raw - The message, decrypted if it is encrypted as a
+ *   whole.
+ * @property {function(MessagePart):string} partURL - Returns the URL to
+ *   reference a part of the message with: the URL of the part in the original
+ *   message if it can be loaded from there, else a data URL.
+ */
+
+/**
+ * Read a message to turn it into a new one.
+ *
+ * @param {string} msgURI - The message URI.
+ * @returns {Promise<ReadMessage>}
+ */
+export async function readMessage(msgURI) {
+  const stored = await fetchMessage(msgURI);
+  const raw = await decryptMessage(stored);
+  let partURL = dataURL;
+  // Part URLs of a decrypted message can't be loaded.
+  if (raw == stored) {
+    const messageURL =
+      MailServices.messageServiceFromURI(msgURI).getUrlForUri(msgURI);
+    partURL = part => messagePartURL(messageURL, part);
+  }
+  return { stored, raw, partURL };
+}

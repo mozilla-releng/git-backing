@@ -53,6 +53,10 @@ EXTRA_JS_MODULES += [
     "SmtpServer.sys.mjs",
 ]
 
+MOZ_SRC_FILES += [
+    "MessageParts.sys.mjs",
+]
+
 XPCOM_MANIFESTS += [
     "components.conf",
 ]
