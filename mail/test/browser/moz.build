@@ -17,6 +17,7 @@ BROWSER_CHROME_MANIFESTS += [
     "composition/browser4.toml",
     "composition/browser5.toml",
     "composition/browser6.toml",
+    "composition/browser_draftLoader.toml",
     "content-policy/browser.toml",
     "content-tabs/browser.toml",
     "cookies/browser.toml",

@@ -268,6 +268,9 @@ pref("mail.compose.autosave", true);
 // interval in minutes
 pref("mail.compose.autosaveinterval", 5);
 pref("mail.compose.default_to_paragraph", false);
+// Open drafts and templates with the JS DraftLoader instead of libmime.
+pref("mail.compose.draftloader.enabled", false);
+pref("mail.compose.draftloader.loglevel", "Warn");
 
 // 0=auto, 1=plain, 2=html, 3=both
 pref("mail.default_send_format", 0);

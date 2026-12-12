@@ -12,6 +12,7 @@ XPIDL_SOURCES += [
     "nsIMsgComposeService.idl",
     "nsIMsgCompUtils.idl",
     "nsIMsgCopy.idl",
+    "nsIMsgDraftLoader.idl",
     "nsIMsgOutgoingServer.idl",
     "nsIMsgOutgoingServerService.idl",
     "nsIMsgQuote.idl",

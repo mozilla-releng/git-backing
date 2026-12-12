@@ -1,0 +1,38 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+
+#include "nsISupports.idl"
+#include "nsIMsgComposeParams.idl"
+
+interface nsIMsgIdentity;
+interface nsIMsgDBHdr;
+
+/**
+ * Opens a compose window for an existing message, e.g. a draft or a
+ * template, using the message's headers, body and attachments.
+ */
+[scriptable, uuid(28fb17dd-45ae-4f1c-9bbe-3c2fc1da22ee)]
+interface nsIMsgDraftLoader : nsISupports
+{
+  /**
+   * @param msgURI - The URI of the message to open.
+   * @param type - The nsIMsgCompType to open the message as. Forward inline
+   *   isn't supported yet: it also needs the forwarded message header block
+   *   and sending without a window for filters, which will be ported in a
+   *   separate patch.
+   * @param identity - The identity to compose with, unless the message
+   *   specifies another one.
+   * @param origMsgHdr - The header of the message.
+   * @param overrideComposeFormat - Whether to use the opposite of the
+   *   identity's default compose format.
+   * @param autodetectCharset - Whether to detect the body charset instead of
+   *   using the one the message declares.
+   */
+  void loadDraft(in AUTF8String msgURI,
+                 in MSG_ComposeType type,
+                 in nsIMsgIdentity identity,
+                 in nsIMsgDBHdr origMsgHdr,
+                 in boolean overrideComposeFormat,
+                 in boolean autodetectCharset);
+};

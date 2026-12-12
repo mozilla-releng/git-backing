@@ -27,6 +27,8 @@ run-if = [
 
 ["test_detectAttachmentCharset.js"]
 
+["test_draftLoader.js"]
+
 ["test_expandMailingLists.js"]
 
 ["test_fcc2.js"]

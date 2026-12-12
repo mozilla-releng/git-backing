@@ -12,6 +12,7 @@
 #include "nsIURI.h"
 #include "nsMsgI18N.h"
 #include "nsIMsgComposeParams.h"
+#include "nsIMsgDraftLoader.h"
 #include "nsXPCOM.h"
 #include "nsISupportsPrimitives.h"
 #include "nsIWindowWatcher.h"
@@ -166,6 +167,21 @@ nsMsgComposeService::OpenComposeWindow(
       type == nsIMsgCompType::Template ||
       type == nsIMsgCompType::ReplyWithTemplate ||
       type == nsIMsgCompType::Redirect || type == nsIMsgCompType::EditAsNew) {
+    bool overrideComposeFormat =
+        (format == nsIMsgCompFormat::OppositeOfDefault);
+
+    if (type != nsIMsgCompType::ForwardInline &&
+        Preferences::GetBool("mail.compose.draftloader.enabled", false) &&
+        !StringBeginsWith(originalMsgURI, "file:"_ns) &&
+        originalMsgURI.Find("type=application/x-message-display") ==
+            kNotFound) {
+      nsCOMPtr<nsIMsgDraftLoader> draftLoader =
+          do_CreateInstance("@mozilla.org/messengercompose/draftloader;1", &rv);
+      NS_ENSURE_SUCCESS(rv, rv);
+      return draftLoader->LoadDraft(originalMsgURI, type, identity, origMsgHdr,
+                                    overrideComposeFormat, autodetectCharset);
+    }
+
     nsAutoCString uriToOpen(originalMsgURI);
     char sep = (uriToOpen.FindChar('?') == kNotFound) ? '?' : '&';
 
@@ -190,8 +206,6 @@ nsMsgComposeService::OpenComposeWindow(
       outputType = nsMimeOutput::nsMimeMessageEditorTemplate;
     }
     bool forwardInline = (type == nsIMsgCompType::ForwardInline);
-    bool overrideComposeFormat =
-        (format == nsIMsgCompFormat::OppositeOfDefault);
     return RunMessageThroughMimeDraft(
         uriToOpen, outputType, identity, originalMsgURI, origMsgHdr,
         forwardInline, EmptyString(), /* aForwardTo */

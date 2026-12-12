@@ -127,6 +127,17 @@ add_task(async function testTemplSec() {
 /**
  * Test drafts and templates again, opened with the JS draft loader.
  */
+add_task(async function testDraftLoader() {
+  await SpecialPowers.pushPrefEnv({
+    set: [["mail.compose.draftloader.enabled", true]],
+  });
+  for (const isDraft of [true, false]) {
+    await doTestSecState(isDraft, false);
+    await doTestSecState(isDraft, true);
+  }
+  await SpecialPowers.popPrefEnv();
+});
+
 /**
  * @param {boolean} isDraft - Save as draft if true, template otherwise.
  * @param {boolean} secure - Whether to enable S/MIME encryption.
