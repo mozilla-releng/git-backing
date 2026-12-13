@@ -55,6 +55,7 @@ EXTRA_JS_MODULES += [
 
 MOZ_SRC_FILES += [
     "DraftLoader.sys.mjs",
+    "MessageDisplayTree.sys.mjs",
     "MessageParts.sys.mjs",
 ]
 

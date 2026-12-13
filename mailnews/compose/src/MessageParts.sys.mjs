@@ -34,7 +34,8 @@ ChromeUtils.defineESModuleGetters(lazy, {
  * @typedef {object} MessagePart - A MIME part of the parsed message.
  * @property {string} partNum - The jsmime part number.
  * @property {StructuredHeaders} headers - The part headers.
- * @property {string} body - The transfer-decoded body, as a binary string.
+ * @property {string} body - The transfer-decoded body, as a binary string, or
+ *   "" if it wasn't kept.
  * @property {MessagePart[]} children - The sub parts.
  */
 
@@ -59,6 +60,23 @@ class PartTreeEmitter {
   #stack = [];
 
   /**
+   * Whether to keep the body of the part started last.
+   *
+   * @type {boolean}
+   */
+  #keepCurrentBody = true;
+
+  /** @type {?KeepBody} */
+  #keepBody;
+
+  /**
+   * @param {?KeepBody} keepBody
+   */
+  constructor(keepBody) {
+    this.#keepBody = keepBody;
+  }
+
+  /**
    * @param {string} partNum
    * @param {StructuredHeaders} headers
    */
@@ -70,7 +88,26 @@ class PartTreeEmitter {
     } else {
       this.root = part;
     }
+    this.#keepCurrentBody =
+      !this.#keepBody || this.#keepBody(part, this.#stack);
     this.#stack.push(part);
+  }
+
+  /**
+   * @returns {boolean} Whether to decode and deliver the data of the current
+   *   part.
+   */
+  wantsPartData() {
+    return this.#keepCurrentBody;
+  }
+
+  /**
+   * The part whose headers were parsed last, while its body is parsed.
+   *
+   * @type {MessagePart}
+   */
+  get currentPart() {
+    return this.#stack.at(-1);
   }
 
   endPart() {
@@ -87,18 +124,35 @@ class PartTreeEmitter {
 }
 
 /**
- * Parse a message into a tree of parts. Attached messages are not descended
- * into, so their body is the whole attached message.
+ * @callback KeepBody
+ * @param {MessagePart} part - A part whose headers have been parsed.
+ * @param {MessagePart[]} ancestors - The parts containing it, outermost first.
+ * @returns {boolean} Whether to keep the body of the part.
+ */
+
+/**
+ * Parse a message into a tree of parts.
  *
  * @param {MessageData} message
+ * @param {object} [options]
+ * @param {KeepBody} [options.keepBody] - Decides which bodies to keep, by
+ *   default all.
+ * @param {function(MessagePart):boolean} [options.parseMessage] - Decides
+ *   which attached messages are parsed, so that their top part is their only
+ *   child. By default none are, so their body is the whole attached message.
  * @returns {?MessagePart}
  */
-export function parseTree(message) {
-  const emitter = new PartTreeEmitter();
+export function parseTree(
+  message,
+  { keepBody = null, parseMessage = null } = {}
+) {
+  const emitter = new PartTreeEmitter(keepBody);
   const parser = new jsmime.MimeParser(emitter, {
     bodyformat: "decode",
     strformat: "binarystring",
-    decodeSubMessages: false,
+    decodeSubMessages: parseMessage
+      ? () => parseMessage(emitter.currentPart)
+      : false,
   });
   // jsmime decodes each chunk it gets at once, needing several copies of it.
   for (const chunk of [message].flat()) {
