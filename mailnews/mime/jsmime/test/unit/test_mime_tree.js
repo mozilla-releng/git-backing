@@ -562,6 +562,47 @@ define(function (require) {
         const headers = "X-A: b\r\n".repeat(64 * 1024);
         assert.equal(parseInPackets(headers + "\r\nbody\r\n"), "body\r\n");
       });
+      test("Skip part data", function () {
+        const calls = [];
+        const parser = new jsmime.MimeParser(
+          {
+            startPart(partNum) {
+              calls.push(`start ${partNum}`);
+            },
+            wantsPartData(partNum, headers) {
+              calls.push(`wants ${partNum} ${headers.contentType.type}`);
+              return headers.contentType.type != "application/octet-stream";
+            },
+            deliverPartData(partNum, data) {
+              calls.push(`data ${partNum} ${data}`);
+            },
+            endPart(partNum) {
+              calls.push(`end ${partNum}`);
+            },
+          },
+          { bodyformat: "decode", strformat: "binarystring" }
+        );
+        parser.deliverData(
+          'Content-Type: multipart/mixed; boundary="B"\r\n\r\n' +
+            "--B\r\nContent-Type: application/octet-stream\r\n" +
+            "Content-Transfer-Encoding: base64\r\n\r\nc2tpcHBlZA==\r\n" +
+            "--B\r\nContent-Type: text/plain\r\n" +
+            "Content-Transfer-Encoding: base64\r\n\r\na2VwdA==\r\n" +
+            "--B--\r\n"
+        );
+        parser.deliverEOF();
+        assert.deepEqual(calls, [
+          "start ",
+          "start 1",
+          "wants 1 application/octet-stream",
+          "end 1",
+          "start 2",
+          "wants 2 text/plain",
+          "data 2 kept",
+          "end 2",
+          "end ",
+        ]);
+      });
     });
 
     suite("Header tests", function () {

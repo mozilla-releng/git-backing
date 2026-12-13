@@ -2052,6 +2052,11 @@ const JsMIMEmimeparser = function () {
    *   the discussion on part numbering). The second parameter is an instance
    *   of StructuredHeaders that represents all of the headers for the part.
    *
+   * @property {?function(string,StructuredHeaders):boolean} wantsPartData -
+   *   Called after startPart for each leaf body part. Returning a falsy value,
+   *   or throwing, skips the data of the part without decoding it. The
+   *   parameters are the same as for startPart.
+   *
    * @property {?function(string):void} endPart - Called after all of the
    *   data for a body part (including sub-parts) has been parsed. The first
    *   parameter is the part number.
@@ -2102,10 +2107,12 @@ const JsMIMEmimeparser = function () {
    *   By default, such errors are swallowed by the parser. If you want the
    *   parser itself to throw an error, rethrow it via the onerror function.
    *
-   * @property {boolean} [decodeSubMessages=true] - Parse attached messages
+   * @property {boolean|function(string,StructuredHeaders):boolean} [decodeSubMessages=true] -
+   *   Parse attached messages
    *   (message/rfc822, message/global & message/news)
    *   and return all of their mime data instead of returning their content
-   *   as regular attachments.
+   *   as regular attachments. A function decides this for each part, given
+   *   the parameters of startPart.
    */
 
   /**
@@ -2279,16 +2286,17 @@ const JsMIMEmimeparser = function () {
       if (args.length > 0 && this._willIgnorePart(args[0])) {
         // partNum is always the first argument, so check to make sure that it
         // satisfies our emitter's pruneat requirement.
-        return;
+        return undefined;
       }
       try {
-        this._emitter[funcname].apply(this._emitter, args);
+        return this._emitter[funcname].apply(this._emitter, args);
       } catch (e) {
         // We ensure that the onerror attribute in options is a function, so this
         // is always safe.
         this._options.onerror(e);
       }
     }
+    return undefined;
   };
 
   /**
@@ -2630,6 +2638,9 @@ const JsMIMEmimeparser = function () {
     // might never reach the requested part. Enforce parsing of sub messages, if
     // the requested part is in that message.
     let decodeSubMessages = this._options.decodeSubMessages;
+    if (typeof decodeSubMessages == "function") {
+      decodeSubMessages = decodeSubMessages(partNum, this._headers);
+    }
     if (!decodeSubMessages && this._options.pruneat) {
       decodeSubMessages =
         this._options.pruneat.length > partNum.length &&
@@ -2712,6 +2723,11 @@ const JsMIMEmimeparser = function () {
       if (cte in ContentDecoders) {
         this._convertData = ContentDecoders[cte];
       }
+    } else if (
+      this._emitter?.wantsPartData &&
+      !this._callEmitter("wantsPartData", partNum, this._headers)
+    ) {
+      this._state = SEND_TO_BLACK_HOLE;
     } else {
       // Okay, we just have to feed the data into the output
       this._state = SEND_TO_EMITTER;
