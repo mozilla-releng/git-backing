@@ -6,6 +6,7 @@
 
 const {
   close_compose_window,
+  compose_window_ready,
   get_msg_source,
   open_compose_from_draft,
   open_compose_new_mail,
@@ -20,13 +21,19 @@ const {
 const {
   assert_selected_and_displayed,
   be_in_folder,
+  create_folder,
   get_about_message,
   get_special_folder,
+  open_message_from_file,
   press_delete,
   select_click_row,
   wait_for_blank_content_pane,
+  wait_for_message_display_completion,
 } = ChromeUtils.importESModule(
   "resource://testing-common/mail/FolderDisplayHelpers.sys.mjs"
+);
+const { promise_new_window } = ChromeUtils.importESModule(
+  "resource://testing-common/mail/WindowHelpers.sys.mjs"
 );
 const { wait_for_notification_to_show } = ChromeUtils.importESModule(
   "resource://testing-common/mail/NotificationBoxHelpers.sys.mjs"
@@ -250,6 +257,139 @@ add_task(async function test_pasted_image_reconstruction() {
     await close_compose_window(compose);
   }
   await press_delete();
+});
+
+/**
+ * Forward and edit as new from a window or tab showing the message, checking
+ * the reconstructed image URL.
+ *
+ * @param {Window} win - The window to open the compose windows from.
+ * @param {string} prefix - Names the case in assertion messages.
+ * @param {RegExp} expectedFile - Matches the message file the reconstructed
+ *   image URL should be read from.
+ */
+async function checkComposeFrom(win, prefix, expectedFile) {
+  for (const [operation, open] of [
+    [`${prefix} Forward`, open_compose_with_forward],
+    [`${prefix} Edit as New`, open_compose_with_edit_as_new],
+  ]) {
+    const compose = await open(win);
+    checkFileImageURL(compose, operation, expectedFile);
+    await checkImage(compose, operation);
+    await close_compose_window(compose);
+  }
+}
+
+/**
+ * Check that the image of a message file reconstructed in compose fields
+ * references its part in the file, as libmime does.
+ *
+ * @param {Window} compose - The compose window.
+ * @param {string} operation - Names the operation in assertion messages.
+ * @param {RegExp} expectedFile - Matches the path of the message file.
+ */
+function checkFileImageURL(compose, operation, expectedFile) {
+  const body = new compose.DOMParser().parseFromString(
+    compose.gMsgCompose.compFields.body,
+    "text/html"
+  );
+  const src = body.querySelector("img").getAttribute("src");
+  info(`${operation} reconstructed src: ${src}`);
+  const url = Services.io.newURI(src);
+  Assert.equal(url.scheme, "mailbox", `${operation} should use a mailbox URL`);
+  Assert.stringMatches(
+    url.filePath,
+    expectedFile,
+    `${operation} should reference the message file`
+  );
+  const params = new URLSearchParams(url.query);
+  Assert.equal(
+    params.get("number"),
+    "0",
+    `${operation} should reference the message file as a whole`
+  );
+  Assert.equal(
+    params.get("part"),
+    "1.2",
+    `${operation} should reference the PNG part`
+  );
+}
+
+add_task(async function test_file_image_reconstruction() {
+  const path = PathUtils.join(PathUtils.tempDir, "inlineRelatedImage.eml");
+  await IOUtils.write(
+    path,
+    Uint8Array.from(savedSource, c => c.charCodeAt(0))
+  );
+  registerCleanupFunction(() => IOUtils.remove(path));
+  const file = await IOUtils.getFile(path);
+  const msgWindow = await open_message_from_file(file);
+  const fileURL = Services.io.newFileURI(file).QueryInterface(Ci.nsIURL);
+  const expectedFile = new RegExp(`^${RegExp.escape(fileURL.filePath)}$`);
+  await checkComposeFrom(msgWindow, "File", expectedFile);
+
+  // Message files have no draft notification, so use its command directly.
+  const composePromise = promise_new_window("msgcompose");
+  get_about_message(msgWindow).commandController._composeMsgByType(
+    Ci.nsIMsgCompType.Draft
+  );
+  const compose = await compose_window_ready(composePromise);
+  checkFileImageURL(compose, "File Draft", expectedFile);
+  Assert.stringMatches(
+    compose.gMsgCompose.compFields.draftId,
+    /^mailbox:\/\/\/.*\?(.*&)?number=0/,
+    "File Draft should identify the draft by its message file"
+  );
+  await checkImage(compose, "File Draft");
+  await close_compose_window(compose);
+  await BrowserTestUtils.closeWindow(msgWindow);
+});
+
+add_task(async function test_attached_image_reconstruction() {
+  const folder = await create_folder("AttachedRelatedImage");
+  registerCleanupFunction(() => folder.deleteSelf(null));
+  folder
+    .QueryInterface(Ci.nsIMsgLocalMailFolder)
+    .addMessage(
+      "From: from@example.com\r\n" +
+        "To: to@example.com\r\n" +
+        "Subject: Attached related image\r\n" +
+        "MIME-Version: 1.0\r\n" +
+        'Content-Type: multipart/mixed; boundary="outer"\r\n' +
+        "\r\n" +
+        "--outer\r\n" +
+        "Content-Type: text/plain\r\n" +
+        "\r\n" +
+        "See the attachment.\r\n" +
+        "--outer\r\n" +
+        'Content-Type: message/rfc822; name="related.eml"\r\n' +
+        'Content-Disposition: attachment; filename="related.eml"\r\n' +
+        "\r\n" +
+        savedSource.replace(/\r?\n/g, "\r\n") +
+        "\r\n--outer--\r\n"
+    );
+  await be_in_folder(folder);
+  AccessibilityUtils.setEnv({ mustHaveAccessibleRule: false });
+  const message = await select_click_row(0);
+  AccessibilityUtils.resetEnv();
+  await assert_selected_and_displayed(window, message);
+
+  const tabmail = document.getElementById("tabmail");
+  const tabSelectPromise = BrowserTestUtils.waitForEvent(
+    tabmail.tabContainer,
+    "select"
+  );
+  const aboutMessage = get_about_message();
+  EventUtils.synthesizeMouseAtCenter(
+    aboutMessage.document.getElementById("attachmentName"),
+    {},
+    aboutMessage
+  );
+  await tabSelectPromise;
+  await wait_for_message_display_completion(window, false);
+  // The attached message is opened from a temporary file.
+  await checkComposeFrom(window, "Attached", /\/related\.eml$/);
+  tabmail.closeTab(tabmail.currentTabInfo);
 });
 
 add_task(async function test_imap_image_reconstruction() {

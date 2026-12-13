@@ -170,10 +170,7 @@ nsMsgComposeService::OpenComposeWindow(
     bool overrideComposeFormat =
         (format == nsIMsgCompFormat::OppositeOfDefault);
 
-    if (Preferences::GetBool("mail.compose.draftloader.enabled", false) &&
-        !StringBeginsWith(originalMsgURI, "file:"_ns) &&
-        originalMsgURI.Find("type=application/x-message-display") ==
-            kNotFound) {
+    if (Preferences::GetBool("mail.compose.draftloader.enabled", false)) {
       nsCOMPtr<nsIMsgDraftLoader> draftLoader =
           do_CreateInstance("@mozilla.org/messengercompose/draftloader;1", &rv);
       NS_ENSURE_SUCCESS(rv, rv);

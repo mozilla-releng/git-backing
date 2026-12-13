@@ -655,8 +655,17 @@ function isFolderMessageURI(msgURI) {
   return (
     !msgURI.startsWith("file:") &&
     !msgURI.startsWith("mailbox:") &&
-    !msgURI.includes("&realtype=message/rfc822")
+    !msgURI.includes("&realtype=message/rfc822") &&
+    !msgURI.includes("type=application/x-message-display")
   );
+}
+
+/**
+ * @param {string} fileURL - The file: URL of a message file.
+ * @returns {string} The mailbox: URL to read the message file with.
+ */
+export function messageFileURL(fileURL) {
+  return `mailbox:${fileURL.slice("file:".length).split("?")[0]}?number=0`;
 }
 
 /**
@@ -670,7 +679,7 @@ async function loadMessage(msgURI) {
   // XXX nsMsgQuote always reads the message from a channel on its URL. Doing
   // that for messages in folders too would make fetchMessage() unnecessary.
   if (msgURI.startsWith("file:")) {
-    msgURI = `mailbox:${msgURI.slice(5)}?number=0`;
+    msgURI = messageFileURL(msgURI);
   }
   if (!isFolderMessageURI(msgURI)) {
     const queryStart = msgURI.indexOf("?");
@@ -714,12 +723,16 @@ export async function readMessage(msgURI) {
   const stored = await loadMessage(msgURI);
   const raw = await decryptMessage(stored);
   let partURL = dataURL;
-  // Part URLs of a decrypted message, or of one which isn't in a folder,
-  // can't be loaded.
-  if (raw == stored && isFolderMessageURI(msgURI)) {
-    const messageURL =
-      MailServices.messageServiceFromURI(msgURI).getUrlForUri(msgURI);
-    partURL = part => messagePartURL(messageURL, part);
+  // Part URLs of a decrypted message, or of an attached one, can't be loaded.
+  if (raw == stored) {
+    if (isFolderMessageURI(msgURI)) {
+      const messageURL =
+        MailServices.messageServiceFromURI(msgURI).getUrlForUri(msgURI);
+      partURL = part => messagePartURL(messageURL, part);
+    } else if (msgURI.startsWith("mailbox:") && !/[?&]part=/.test(msgURI)) {
+      const messageURL = Services.io.newURI(msgURI);
+      partURL = part => messagePartURL(messageURL, part);
+    }
   }
   return { stored, raw, partURL };
 }

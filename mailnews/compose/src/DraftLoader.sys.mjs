@@ -11,6 +11,7 @@ import {
   escapeHTML,
   headerFields,
   mediaType,
+  messageFileURL,
   messageHeaders,
   parseTree,
   partName,
@@ -611,6 +612,11 @@ export class DraftLoader {
     const isDraft = type == Ci.nsIMsgCompType.Draft;
     const isForward = type == Ci.nsIMsgCompType.ForwardInline;
 
+    if (originalMsgURI.startsWith("file:")) {
+      // Like libmime, so that nsMsgCompose::TagEmbeddedObjects recognises the
+      // images of the message as its own.
+      originalMsgURI = messageFileURL(originalMsgURI);
+    }
     const { raw, partURL } = await readMessage(originalMsgURI);
     // Draft settings don't apply to a forwarded message.
     const draftInfo =
