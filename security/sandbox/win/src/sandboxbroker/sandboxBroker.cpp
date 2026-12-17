@@ -51,6 +51,7 @@
 #include "nsString.h"
 #include "nsTArray.h"
 #include "nsTHashtable.h"
+#include "nsUnicharUtils.h"
 #include "sandbox/win/src/app_container.h"
 #include "sandbox/win/src/sandbox.h"
 #include "sandbox/win/src/security_level.h"
@@ -1161,6 +1162,36 @@ void AddShaderCachesToPolicy(sandboxing::SizeTrackingConfig* aConfig,
     if (sLocalAppDataLowParentDir) {
       AddCachedDirRule(aConfig, sandbox::FileSemantics::kAllowQuery,
                        sLocalAppDataLowParentDir);
+    }
+
+    // Intel's driver checks its shader cache path from the drive down, starting
+    // with the drive-relative "X:", and doesn't use the cache if that query
+    // fails. If our current directory, which the child inherits, is on that
+    // drive then "X:" resolves to it. Otherwise it resolves to the drive's
+    // current directory from the environment, falling back to the root if that
+    // can't be opened, so we don't need a rule.
+    if (sLocalAppDataLowDir && sLocalAppDataLowDir->Length() >= 2) {
+      // This length includes the null terminator.
+      DWORD length = ::GetCurrentDirectoryW(0, nullptr);
+      nsAutoStringN<MAX_PATH> workingDir;
+      workingDir.SetLength(length);
+      length = ::GetCurrentDirectoryW(length,
+                                      char16ptr_t(workingDir.BeginWriting()));
+      // On success the returned length excludes the null terminator.
+      if (length && length < workingDir.Length()) {
+        workingDir.SetLength(length);
+        if (StringBeginsWith(workingDir, Substring(*sLocalAppDataLowDir, 0, 2),
+                             nsCaseInsensitiveStringComparator)) {
+          sandbox::ResultCode result = aConfig->AllowFileAccess(
+              sandbox::FileSemantics::kAllowQuery, workingDir.get());
+          if (sandbox::SBOX_ALL_OK != result) {
+            LOG_E("Failed (ResultCode %d) to add query access to: %S", result,
+                  workingDir.getW());
+          }
+        }
+      } else {
+        LOG_W("Failed to get current directory.");
+      }
     }
   }
 }
