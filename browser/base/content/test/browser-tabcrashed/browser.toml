@@ -9,6 +9,13 @@ support-files = [
 ]
 tags = "os_integration"
 
+["browser_aboutRestartRequired_launchFail.js"]
+skip-if = [
+  "!fission", # needs a new content process for the cross-site navigation
+  "os == 'linux' && os_version == '24.04' && arch == 'x86_64' && ccov", # Bug 2057533
+  "os == 'win' && os_version == '11.26200' && arch == 'x86_64' && ccov", # Bug 2057533
+]
+
 ["browser_autoSubmitRequest.js"]
 
 ["browser_launchFail.js"]

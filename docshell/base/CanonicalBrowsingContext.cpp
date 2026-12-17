@@ -9,6 +9,7 @@
 #include "ContentAnalysis.h"
 #include "ErrorList.h"
 #include "SessionHistoryEntry.h"
+#include "mozilla/AppShutdown.h"
 #include "mozilla/CheckedInt.h"
 #include "mozilla/Components.h"
 #include "mozilla/ErrorResult.h"
@@ -2791,6 +2792,36 @@ void CanonicalBrowsingContext::PendingRemotenessChange::Cancel(nsresult aRv) {
   Clear();
 }
 
+void CanonicalBrowsingContext::PendingRemotenessChange::ProcessLaunchFailed() {
+  RefPtr<CanonicalBrowsingContext> target = mTarget;
+  Cancel(NS_ERROR_FAILURE);
+
+  // Once an update has replaced the installed build, new content processes
+  // can fail to launch. Let the frontend show about:restartrequired instead of
+  // leaving the load pending.
+  if (!target || !target->IsTop() ||
+      !nsFrameLoader::LaunchFailureNeedsRestart()) {
+    return;
+  }
+  NS_DispatchToMainThread(NS_NewRunnableFunction(
+      "PendingRemotenessChange::ProcessLaunchFailed",
+      [target]() MOZ_CAN_RUN_SCRIPT_BOUNDARY_LAMBDA {
+        if (target->IsDiscarded() ||
+            AppShutdown::IsInOrBeyond(ShutdownPhase::AppShutdownConfirmed)) {
+          return;
+        }
+        RefPtr<Element> embedder = target->GetEmbedderElement();
+        RefPtr<nsFrameLoaderOwner> owner = do_QueryObject(embedder);
+        if (!owner || !embedder->IsXULElement()) {
+          return;
+        }
+        if (RefPtr<nsFrameLoader> frameLoader = owner->GetFrameLoader()) {
+          frameLoader->MaybeNotifyCrashed(target, ContentParentId(), nullptr,
+                                          /* aNeedsRestart = */ true);
+        }
+      }));
+}
+
 void CanonicalBrowsingContext::PendingRemotenessChange::Clear() {
   // Make sure we don't die while we're doing cleanup.
   RefPtr<PendingRemotenessChange> kungFuDeathGrip(this);
@@ -3023,7 +3054,7 @@ CanonicalBrowsingContext::ChangeRemoteness(
           /* aPreferUsed = */ preferUsed,
           /* aBrowserId */ BrowserId());
   if (!change->mContentParentKeepAlive) {
-    change->Cancel(NS_ERROR_FAILURE);
+    change->ProcessLaunchFailed();
     return promise.forget();
   }
 
@@ -3037,7 +3068,7 @@ CanonicalBrowsingContext::ChangeRemoteness(
                 MOZ_CAN_RUN_SCRIPT_BOUNDARY_LAMBDA {
                   change->ProcessLaunched();
                 },
-            [change]() { change->Cancel(NS_ERROR_FAILURE); });
+            [change]() { change->ProcessLaunchFailed(); });
   } else {
     change->ProcessLaunched();
   }

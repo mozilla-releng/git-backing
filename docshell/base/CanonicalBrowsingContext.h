@@ -588,6 +588,8 @@ class CanonicalBrowsingContext final : public BrowsingContext {
    private:
     friend class CanonicalBrowsingContext;
 
+    void ProcessLaunchFailed();
+
     ~PendingRemotenessChange();
     MOZ_CAN_RUN_SCRIPT
     void ProcessLaunched();

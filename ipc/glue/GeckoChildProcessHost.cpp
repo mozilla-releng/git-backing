@@ -1238,6 +1238,24 @@ static bool Contains(const geckoargs::ChildProcessArgs& aExtraOpts,
 #endif  // defined(XP_WIN) && (defined(MOZ_SANDBOX) || defined(_ARM64_))
 
 RefPtr<ProcessLaunchPromise> BaseProcessLauncher::PerformAsyncLaunch() {
+  // Lets tests simulate content processes that fail to launch.
+  if (mProcessType == GeckoProcessType_Content) {
+    if (const char* failLaunch =
+            PR_GetEnv("MOZ_TEST_FAIL_CONTENT_PROCESS_LAUNCH");
+        failLaunch && failLaunch[0] == '1') {
+      NS_DispatchToMainThread(
+          NS_NewRunnableFunction("BaseProcessLauncher::PerformAsyncLaunch", [] {
+            if (nsCOMPtr<nsIObserverService> obs =
+                    services::GetObserverService()) {
+              obs->NotifyObservers(
+                  nullptr, "test-content-process-launch-failed", nullptr);
+            }
+          }));
+      return ProcessLaunchPromise::CreateAndReject(
+          LaunchError("TestFailContentProcessLaunch"), __func__);
+    }
+  }
+
   Result<Ok, LaunchError> aError = DoSetup();
   if (aError.isErr()) {
     return ProcessLaunchPromise::CreateAndReject(aError.unwrapErr(), __func__);

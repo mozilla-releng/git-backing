@@ -243,15 +243,25 @@ export var TabCrashHandler = {
    * @param browser (<xul:browser>)
    *        The selected browser that just crashed.
    * @param restartRequired (bool)
-   *        Whether or not a browser restart is required to recover.
+   *        Whether or not a browser restart is required to recover. If so,
+   *        the browser shows the restart required page right away.
    */
   onSelectedBrowserCrash(browser, restartRequired) {
-    if (!browser.isRemoteBrowser) {
-      console.error("Selected crashed browser is not remote.");
-      return;
-    }
     if (!browser.frameLoader) {
       console.error("Selected crashed browser has no frameloader.");
+      return;
+    }
+    // The restart required page needs no crash dump, so don't wait for the
+    // content process to shut down. If the process failed to launch, it never
+    // will. The browser may also be non-remote if the failed launch was for a
+    // navigation away from a parent process page.
+    if (restartRequired) {
+      this.restartRequiredBrowsers.add(browser);
+      this.sendToRestartRequiredPage(browser);
+      return;
+    }
+    if (!browser.isRemoteBrowser) {
+      console.error("Selected crashed browser is not remote.");
       return;
     }
 
@@ -269,10 +279,6 @@ export var TabCrashHandler = {
     // leaking browsers in case anything goes wrong during this
     // teardown process.
     browserQueue.push(Cu.getWeakReference(browser));
-
-    if (restartRequired) {
-      this.restartRequiredBrowsers.add(browser);
-    }
 
     // In the event that the content process failed to launch, then
     // the childID will be 0. In that case, we will never receive
@@ -487,6 +493,13 @@ export var TabCrashHandler = {
    *        page instead.
    */
   willShowCrashedTab(browser) {
+    // A restart is the only way to recover from a build ID mismatch, whether
+    // or not the browser's own content process is still running.
+    if (this.restartRequiredBrowsers.has(browser)) {
+      this.sendToRestartRequiredPage(browser);
+      return true;
+    }
+
     let childID = this.browserMap.get(browser);
     // We will only show the tab crash page if:
     // 1) We are aware that this browser crashed
@@ -509,11 +522,7 @@ export var TabCrashHandler = {
         return true;
       }
     } else if (childID === 0) {
-      if (this.restartRequiredBrowsers.has(browser)) {
-        this.sendToRestartRequiredPage(browser);
-      } else {
-        this.sendToTabCrashedPage(browser);
-      }
+      this.sendToTabCrashedPage(browser);
       return true;
     }
 
